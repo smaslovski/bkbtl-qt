@@ -552,12 +552,14 @@ void MainWindow::viewKeyboard()
 {
     m_keyboard->setVisible(!m_keyboard->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 
 void MainWindow::viewTape()
 {
     m_dockTape->setVisible(!m_dockTape->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 
 void MainWindow::emulatorFrame()
@@ -650,6 +652,27 @@ void MainWindow::emulatorScreenMode(int mode)
     updateMenu();
 
     updateCentralWidgetSize();
+    shrinkToContents();
+}
+
+// After the screen or the keyboard got smaller, fit the window to them instead of keeping an empty area.
+// Not for a maximized or full-screen window, and not while a dock is shown: the user sized the debugger layout.
+void MainWindow::shrinkToContents()
+{
+    if (isMaximized() || isFullScreen())
+        return;
+    for (QDockWidget* dock : findChildren<QDockWidget*>())
+    {
+        if (dock->isVisible() && !dock->isFloating())
+            return;
+    }
+    // Shrink only: a bigger screen mode grows the window by itself, through the minimum sizes.
+    // Not adjustSize(), it limits the window to 2/3 of the screen and would cut the toolbar on a small screen.
+    // The layouts are updated later, by an event; the hint must already see a hidden keyboard or dock
+    ui->centralWidget->layout()->activate();
+    layout()->activate();
+    QSize hint = sizeHint().expandedTo(minimumSizeHint());
+    resize(size().boundedTo(hint));
 }
 
 // The central widget holds the toolbar, the screen and the keyboard, one above the other
@@ -756,7 +779,7 @@ void MainWindow::debugConsoleView()
     {
         if (this->isMaximized())
             this->showNormal();
-        this->adjustSize();
+        shrinkToContents();
     }
 
     updateMenu();
@@ -765,21 +788,25 @@ void MainWindow::debugDisasmView()
 {
     m_dockDisasm->setVisible(!m_dockDisasm->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 void MainWindow::debugInstrHistoryView()
 {
     m_dockInstrHistory->setVisible(!m_dockInstrHistory->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 void MainWindow::debugMemoryView()
 {
     m_dockMemory->setVisible(!m_dockMemory->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 void MainWindow::debugTeletypeView()
 {
     m_dockTeletype->setVisible(!m_dockTeletype->isVisible());
     updateMenu();
+    shrinkToContents();
 }
 
 void MainWindow::debugStepInto()

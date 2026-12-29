@@ -118,6 +118,7 @@ private:
 
     void setConfiguration(int configuration);
     void updateCentralWidgetSize();
+    void shrinkToContents();
 };
 
 #endif // MAINWINDOW_H
