@@ -46,7 +46,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionFileExit, SIGNAL(triggered()), this, SLOT(close()));
     QObject::connect(ui->actionEmulatorRun, SIGNAL(triggered()), this, SLOT(emulatorRun()));
     QObject::connect(ui->actionEmulatorReset, SIGNAL(triggered()), this, SLOT(emulatorReset()));
-    QObject::connect(ui->actionactionEmulatorAutostart, SIGNAL(triggered()), this, SLOT(emulatorAutostart()));
+    QObject::connect(ui->actionEmulatorAutostart, SIGNAL(triggered()), this, SLOT(emulatorAutostart()));
     QObject::connect(ui->actionEmulatorColorScreen, SIGNAL(triggered()), this, SLOT(emulatorColorScreen()));
     QObject::connect(ui->actionConfBK10Basic, SIGNAL(triggered()), this, SLOT(configurationBK0010Basic()));
     QObject::connect(ui->actionConfBK10Focal, SIGNAL(triggered()), this, SLOT(configurationBK0010Focal()));
@@ -64,6 +64,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDebugClearConsole, SIGNAL(triggered()), this, SLOT(debugClearConsole()));
     QObject::connect(ui->actionDebugRemoveAllBreakpoints, SIGNAL(triggered()), this, SLOT(debugRemoveAllBreakpoints()));
     QObject::connect(ui->actionHelpAbout, SIGNAL(triggered()), this, SLOT(helpAbout()));
+    QObject::connect(ui->actionHelpAboutQt, SIGNAL(triggered()), qApp, SLOT(aboutQt()));
     QObject::connect(ui->actionViewKeyboard, SIGNAL(triggered()), this, SLOT(viewKeyboard()));
     QObject::connect(ui->actionViewTape, SIGNAL(triggered()), this, SLOT(viewTape()));
     QObject::connect(ui->actionSoundEnabled, SIGNAL(triggered()), this, SLOT(soundEnabled()));
@@ -280,7 +281,7 @@ void MainWindow::restoreSettings(QSettings * settings)
 void MainWindow::updateMenu()
 {
     ui->actionEmulatorRun->setChecked(g_okEmulatorRunning);
-    ui->actionactionEmulatorAutostart->setChecked(Settings_GetAutostart());
+    ui->actionEmulatorAutostart->setChecked(Settings_GetAutostart());
 
     ui->actionViewKeyboard->setChecked(m_keyboard->isVisible());
     ui->actionViewTape->setChecked(m_dockTape->isVisible());

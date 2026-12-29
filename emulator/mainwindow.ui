@@ -46,10 +46,9 @@
     </property>
     <addaction name="actionEmulatorRun"/>
     <addaction name="actionEmulatorReset"/>
-    <addaction name="actionactionEmulatorAutostart"/>
+    <addaction name="actionEmulatorAutostart"/>
     <addaction name="separator"/>
     <addaction name="actionSoundEnabled"/>
-    <addaction name="separator"/>
    </widget>
    <widget class="QMenu" name="menuDrives">
     <property name="enabled">
@@ -68,6 +67,7 @@
      <string>Help</string>
     </property>
     <addaction name="actionHelpAbout"/>
+    <addaction name="actionHelpAboutQt"/>
    </widget>
    <widget class="QMenu" name="menuConfiguration">
     <property name="title">
@@ -536,7 +536,7 @@
     <string>Screenshot to Clipboard</string>
    </property>
   </action>
-  <action name="actionactionEmulatorAutostart">
+  <action name="actionEmulatorAutostart">
    <property name="checkable">
     <bool>true</bool>
    </property>
