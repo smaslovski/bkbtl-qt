@@ -184,6 +184,7 @@ MainWindow::MainWindow(QWidget *parent) :
 
     autoStartProcessed = false;
     m_frameLeftover = 0;
+    m_frameLastNs = 0;
 }
 
 MainWindow::~MainWindow()
@@ -587,8 +588,13 @@ void MainWindow::emulatorFrame()
     {
         m_frameElapsed.start();
         m_frameLeftover = 0;
+        m_frameLastNs = 0;
     }
-    m_frameLeftover += m_frameElapsed.restart();
+    // In nanoseconds: restart() gives whole milliseconds, and the fractions it dropped on each
+    // timer tick made the emulation, and the sound it makes, about 5% slower than real time
+    qint64 nowNs = m_frameElapsed.nsecsElapsed();
+    m_frameLeftover += (nowNs - m_frameLastNs) / 1000000.0;
+    m_frameLastNs = nowNs;
 
     const double frameMs = 1000.0 / FRAMERATE;
     int framesToRun = (int)(m_frameLeftover / frameMs);

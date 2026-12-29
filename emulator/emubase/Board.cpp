@@ -393,7 +393,7 @@ void CMotherboard::SetSoundAY(bool onoff)
 bool CMotherboard::SystemFrame()
 {
     int frameProcTicks = (m_Configuration & BK_COPT_BK0011) ? 8 : 6;
-    const int audioticks = 10143 / (SOUNDSAMPLERATE / 50);
+    const int audioSamplesPerFrame = SOUNDSAMPLERATE / 50;  // 441, spread evenly over the 10000 frame ticks
     m_SoundChanges = 0;
     const int teletypeTicks = 10000 / (9600 / 50);
     int floppyTicks = 32;  // FDD rotation is a fixed real-time rate (300 RPM), independent of CPU config
@@ -438,7 +438,9 @@ bool CMotherboard::SystemFrame()
                 m_pFloppyCtl->Periodic();
         }
 
-        if (frameticks % audioticks == 0)  // AUDIO tick
+        // AUDIO tick, exactly audioSamplesPerFrame times a frame. A fixed step of 23 ticks gave 435 samples,
+        // 1.4% short of the sample rate: the sound output ran dry and cracked.
+        if ((frameticks * audioSamplesPerFrame) % 10000 < audioSamplesPerFrame)
             DoSound();
 
         if ((m_TapeReadCallback != nullptr || m_TapeWriteCallback != nullptr) && frameticks % frameTapeTicks == 0)

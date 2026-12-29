@@ -115,6 +115,7 @@ private:
 
     QElapsedTimer m_frameElapsed;  // Wall-clock pacing for emulatorFrame()
     double m_frameLeftover;        // Accumulated milliseconds not yet turned into frames
+    qint64 m_frameLastNs;          // m_frameElapsed time of the last emulatorFrame() call, in nanoseconds
 
     void setConfiguration(int configuration);
     void updateCentralWidgetSize();
