@@ -102,7 +102,7 @@ QKeyboardView::QKeyboardView(QWidget *parent) :
     m_nKeyPressedScan = m_nKeyPressedCode = 0;
 
     setMinimumSize(551 + 8, 216 + 8);
-    setMaximumSize(1536 + 8, 216 + 24);
+    setMaximumHeight(usefulMaximumSize().height());
 }
 
 void QKeyboardView::paintEvent(QPaintEvent *)

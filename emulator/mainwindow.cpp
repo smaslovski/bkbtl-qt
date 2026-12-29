@@ -5,6 +5,7 @@
 #include <QDesktopWidget>
 #include <QDockWidget>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QLabel>
 #include <QMessageBox>
 #include <QSettings>
@@ -122,7 +123,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QVBoxLayout *vboxlayout = new QVBoxLayout;
     vboxlayout->setMargin(0);
     vboxlayout->setSpacing(0);
-    vboxlayout->addWidget(ui->mainToolBar, 0, Qt::AlignTop);
+    vboxlayout->addWidget(ui->mainToolBar);  // No alignment: an aligned item takes the spare height
     vboxlayout->addWidget(m_screen);
     vboxlayout->addWidget(m_keyboard);
     ui->centralWidget->setLayout(vboxlayout);
@@ -162,6 +163,14 @@ MainWindow::MainWindow(QWidget *parent) :
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockTape, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockConsole, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockTeletype);
+
+    // The central widget size limit depends on whether a dock is shown
+    for (QDockWidget* dock : findChildren<QDockWidget*>())
+    {
+        QObject::connect(dock, &QDockWidget::visibilityChanged, this, &MainWindow::updateCentralWidgetSize);
+        QObject::connect(dock, &QDockWidget::topLevelChanged, this, &MainWindow::updateCentralWidgetSize);
+        QObject::connect(dock, &QDockWidget::dockLocationChanged, this, &MainWindow::updateCentralWidgetSize);
+    }
 
     m_statusLabelInfo = new QLabel(this);
     m_statusLabelFrames = new QLabel(this);
@@ -552,6 +561,7 @@ void MainWindow::viewKeyboard()
 {
     m_keyboard->setVisible(!m_keyboard->isVisible());
     updateMenu();
+    updateCentralWidgetSize();
     shrinkToContents();
 }
 
@@ -661,11 +671,12 @@ void MainWindow::shrinkToContents()
 {
     if (isMaximized() || isFullScreen())
         return;
-    for (QDockWidget* dock : findChildren<QDockWidget*>())
-    {
-        if (dock->isVisible() && !dock->isFloating())
-            return;
-    }
+    // On Wayland the compositor sizes the window. Qt 5 does not know when it is tiled, and a tiling
+    // compositor such as Hyprland stretches a smaller buffer to the tile instead of resizing the window.
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return;
+    if (isAnyDockShown())
+        return;
     // Shrink only: a bigger screen mode grows the window by itself, through the minimum sizes.
     // Not adjustSize(), it limits the window to 2/3 of the screen and would cut the toolbar on a small screen.
     // The layouts are updated later, by an event; the hint must already see a hidden keyboard or dock
@@ -675,13 +686,39 @@ void MainWindow::shrinkToContents()
     resize(size().boundedTo(hint));
 }
 
-// The central widget holds the toolbar, the screen and the keyboard, one above the other
+// Shown docked docks in the given areas
+bool MainWindow::isAnyDockShown(Qt::DockWidgetAreas areas) const
+{
+    for (QDockWidget* dock : findChildren<QDockWidget*>())
+    {
+        if (dock->isVisible() && !dock->isFloating() && (areas & dockWidgetArea(dock)))
+            return true;
+    }
+    return false;
+}
+
+// The central widget holds the toolbar, the screen and the keyboard, one above the other.
+// The central widget is limited to the useful size of the screen and the keyboard only in a direction
+// where docks are shown, so the docks get the rest of the window. In a direction without docks it fills
+// the window: QMainWindow would leave an empty, unpainted area next to a smaller central widget.
 void MainWindow::updateCentralWidgetSize()
 {
-    ui->centralWidget->setMaximumHeight(ui->mainToolBar->sizeHint().height() +
-            m_screen->maximumHeight() + m_keyboard->maximumHeight());
-    int maxwid = qMax(m_screen->maximumWidth(), m_keyboard->maximumWidth());
-    ui->centralWidget->setMaximumWidth(maxwid);
+    QSize screenMax = m_screen->usefulMaximumSize();
+    QSize keyboardMax = m_keyboard->usefulMaximumSize();
+
+    int maxwidth = QWIDGETSIZE_MAX;
+    if (isAnyDockShown(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea))
+        maxwidth = qMax(screenMax.width(), keyboardMax.width());
+
+    int maxheight = QWIDGETSIZE_MAX;
+    if (isAnyDockShown(Qt::TopDockWidgetArea | Qt::BottomDockWidgetArea))
+    {
+        maxheight = ui->mainToolBar->sizeHint().height() + screenMax.height();
+        if (m_keyboard->isVisibleTo(this))
+            maxheight += keyboardMax.height();
+    }
+
+    ui->centralWidget->setMaximumSize(maxwidth, maxheight);
 }
 
 void MainWindow::configurationBK0010Basic() { setConfiguration(BK_CONF_BK0010_BASIC); }

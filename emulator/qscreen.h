@@ -16,6 +16,8 @@ public:
     QImage getScreenshot();
     int mode() const { return m_mode; }
     void setMode(int mode);
+    // The largest useful size: more is only gray border. The main window applies it while docks are shown.
+    QSize usefulMaximumSize() const;
 
 protected:
     void createDisplay();
