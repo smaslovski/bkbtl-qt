@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <QLabel>
 #include <QMessageBox>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalMapper>
 #include <QTimer>
@@ -662,6 +663,7 @@ void MainWindow::emulatorScreenMode(int mode)
     updateMenu();
 
     updateCentralWidgetSize();
+    growToContents();
     shrinkToContents();
 }
 
@@ -695,6 +697,20 @@ bool MainWindow::isAnyDockShown(Qt::DockWidgetAreas areas) const
             return true;
     }
     return false;
+}
+
+// After the screen got bigger, grow the window to show it at its native size, within the display.
+// The minimum size no longer does it: it allows a scaled down screen. Same exceptions as shrinkToContents().
+void MainWindow::growToContents()
+{
+    if (isMaximized() || isFullScreen())
+        return;
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return;
+    ui->centralWidget->layout()->activate();
+    layout()->activate();
+    QSize available = screen()->availableGeometry().size() - (frameGeometry().size() - size());
+    resize(size().expandedTo(sizeHint()).boundedTo(available));
 }
 
 // The central widget holds the toolbar, the screen and the keyboard, one above the other.

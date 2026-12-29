@@ -119,6 +119,7 @@ private:
     void setConfiguration(int configuration);
     void updateCentralWidgetSize();
     void shrinkToContents();
+    void growToContents();
     bool isAnyDockShown(Qt::DockWidgetAreas areas = Qt::AllDockWidgetAreas) const;
 };
 

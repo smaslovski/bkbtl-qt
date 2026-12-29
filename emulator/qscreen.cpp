@@ -49,7 +49,18 @@ void QEmulatorScreen::createDisplay()
 
     m_image = new QImage(cxScreenWidth, cyScreenHeight, QImage::Format_RGB32);
 
-    setMinimumSize(cxScreenWidth + 8, cyScreenHeight + 8);
+    // The image is scaled down when there is no room for its native size, so a big screen mode
+    // still fits a small display: the minimum is the image scaled down to at most 512 pixels wide
+    QSize minimum = m_image->size();
+    if (minimum.width() > 512)
+        minimum.scale(512, cyScreenHeight, Qt::KeepAspectRatio);
+    setMinimumSize(minimum + QSize(8, 8));
+    updateGeometry();
+}
+
+QSize QEmulatorScreen::sizeHint() const
+{
+    return m_image->size() + QSize(8, 8);
 }
 
 QSize QEmulatorScreen::usefulMaximumSize() const
@@ -61,25 +72,21 @@ void QEmulatorScreen::paintEvent(QPaintEvent * /*event*/)
 {
     Emulator_PrepareScreenRGB32(m_image->bits(), m_mode);
 
-    // Center image
-    int cxBitmap = m_image->width();
-    int cyBitmap = m_image->height();
-    m_nImageLeft = (this->width() - cxBitmap) / 2;
-    m_nImageTop = (this->height() - cyBitmap) / 2;
+    // Native size when there is room, else scaled down keeping the proportions; centered
+    QSize size = m_image->size();
+    QSize room = this->size() - QSize(8, 8);
+    bool scaled = size.width() > room.width() || size.height() > room.height();
+    if (scaled)
+        size.scale(room.expandedTo(QSize(1, 1)), Qt::KeepAspectRatio);
+    QRect rcImage(QPoint((this->width() - size.width()) / 2, (this->height() - size.height()) / 2), size);
 
     QPainter painter(this);
-    painter.drawImage(m_nImageLeft, m_nImageTop, *m_image);
+    if (scaled)
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(rcImage, *m_image);
 
-    if (m_nImageLeft > 0)
-    {
-        painter.fillRect(0, 0, m_nImageLeft, this->height(), QColor(115, 115, 115));
-        painter.fillRect(m_nImageLeft + cxBitmap, 0, m_nImageLeft + 1, this->height(), QColor(115, 115, 115));
-    }
-    if (m_nImageTop > 0)
-    {
-        painter.fillRect(0, 0, this->width(), m_nImageTop, QColor(115, 115, 115));
-        painter.fillRect(0, m_nImageTop + cyBitmap, this->width(), m_nImageTop + 1, QColor(115, 115, 115));
-    }
+    painter.setClipRegion(QRegion(rect()).subtracted(rcImage));
+    painter.fillRect(rect(), QColor(115, 115, 115));
 }
 
 void QEmulatorScreen::keyPressEvent(QKeyEvent *event)
