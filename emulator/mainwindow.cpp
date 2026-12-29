@@ -286,7 +286,9 @@ void MainWindow::restoreSettings(QSettings * settings)
     m_dockTeletype->setVisible(settings->value("MainWindow/TeletypeView", false).toBool());
     m_dockTape->setVisible(settings->value("MainWindow/TapeView", false).toBool());
 
-    ui->actionSoundEnabled->setChecked(Settings_GetSound());
+    bool sound = Settings_GetSound();
+    ui->actionSoundEnabled->setChecked(sound);
+    Emulator_SetSound(sound);  // Not only the check mark: the emulator starts with the sound off
 }
 
 void MainWindow::updateMenu()
