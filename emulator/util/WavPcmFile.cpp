@@ -153,8 +153,9 @@ HWAVPCMFILE WavPcmFile_Open(LPCTSTR filename)
     uint8_t tagHeader[8];
     uint8_t formatTag[16];
     bool formatSpecified = false;
-    int formatType, channels, bitsPerSample, blockAlign;
-    uint32_t sampleFrequency, bytesPerSecond, dataOffset, dataSize;
+    bool dataSpecified = false;
+    int formatType = 0, channels = 0, bitsPerSample = 0, blockAlign = 0;
+    uint32_t sampleFrequency = 0, bytesPerSecond = 0, dataOffset = 0, dataSize = 0;
     while (offset < statedSize)
     {
         bytesRead = ::fread(tagHeader, 1, sizeof(tagHeader), fpFileOpen);
@@ -195,7 +196,9 @@ HWAVPCMFILE WavPcmFile_Open(LPCTSTR filename)
                 return (HWAVPCMFILE) INVALID_HANDLE_VALUE;  // Unsupported format
             }
             if (sampleFrequency * bitsPerSample * channels / 8 != bytesPerSecond ||
-                (bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32))
+                (bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32) ||
+                channels < 1 || blockAlign != bitsPerSample * channels / 8 ||
+                blockAlign > 16)  // WavPcmFile_ReadOne() reads one block into a 16-byte buffer
             {
                 ::fclose(fpFileOpen);
                 return (HWAVPCMFILE) INVALID_HANDLE_VALUE;  // Wrong format tag
@@ -209,6 +212,7 @@ HWAVPCMFILE WavPcmFile_Open(LPCTSTR filename)
                 return (HWAVPCMFILE) INVALID_HANDLE_VALUE;  // Wrong tag
             }
 
+            dataSpecified = true;
             dataOffset = offset;
             dataSize = tagSize;
         }
@@ -218,6 +222,12 @@ HWAVPCMFILE WavPcmFile_Open(LPCTSTR filename)
 
         offset += tagSize;
         ::fseek(fpFileOpen, offset, SEEK_SET);
+    }
+
+    if (!formatSpecified || !dataSpecified)
+    {
+        ::fclose(fpFileOpen);
+        return (HWAVPCMFILE) INVALID_HANDLE_VALUE;  // No format tag or no data tag
     }
 
     WAVPCMFILE* pWavPcm = (WAVPCMFILE*) ::malloc(sizeof(WAVPCMFILE));  ::memset(pWavPcm, 0, sizeof(WAVPCMFILE));
@@ -244,14 +254,15 @@ void WavPcmFile_Close(HWAVPCMFILE wavpcmfile)
 
     if (pWavPcm->okWriting)
     {
-        uint32_t bytesWritten;
         // Write data chunk size
         ::fseek(pWavPcm->fpFile, 4, SEEK_SET);
         uint32_t chunkSize = 36 + pWavPcm->dwDataSize;
-        bytesWritten = ::fwrite(&chunkSize, 1, 4, pWavPcm->fpFile);
+        bool okWritten = ::fwrite(&chunkSize, 1, 4, pWavPcm->fpFile) == 4;
         // Write data subchunk size
         ::fseek(pWavPcm->fpFile, 40, SEEK_SET);
-        bytesWritten = ::fwrite(&(pWavPcm->dwDataSize), 1, 4, pWavPcm->fpFile);
+        okWritten = ::fwrite(&(pWavPcm->dwDataSize), 1, 4, pWavPcm->fpFile) == 4 && okWritten;
+        if (!okWritten)
+            DebugLog(_T("WavPcmFile: failed to write the header sizes\r\n"));
     }
 
     ::fclose(pWavPcm->fpFile);
@@ -272,8 +283,8 @@ void WavPcmFile_WriteOne(HWAVPCMFILE wavpcmfile, unsigned int value)
 
     uint8_t data = (value >> 24) & 0xff;
 
-    uint32_t bytesWritten = ::fwrite(&data, 1, 1, pWavPcm->fpFile);
-    //TODO: Проверка на ошибки записи
+    if (::fwrite(&data, 1, 1, pWavPcm->fpFile) != 1)
+        return;  // Write error: the sample is not counted
 
     pWavPcm->dwCurrentPosition++;
     pWavPcm->dwDataSize += pWavPcm->nBlockAlign;
@@ -299,7 +310,7 @@ unsigned int WavPcmFile_ReadOne(HWAVPCMFILE wavpcmfile)
     pWavPcm->dwCurrentPosition++;
 
     // Decode first channel
-    unsigned int value;
+    unsigned int value = 0;
     switch (pWavPcm->nBitsPerSample)
     {
     case 8:

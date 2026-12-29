@@ -414,8 +414,6 @@ void CFloppyController::PrepareTrack()
     if (m_okTrace)
         DebugLogFormat(_T("Floppy Prepare Track\tTRACK %d SIDE %d\r\n"), m_track, m_side);
 
-    uint32_t count;
-
     m_trackchanged = false;
     //NOTE: Not changing m_pDrive->dataptr
     //NOTE: Not touching FLOPPY_STATUS_MOREDATA here -- loading a track does not mean a
@@ -435,8 +433,10 @@ void CFloppyController::PrepareTrack()
     if (m_pDrive->fpFile != nullptr)
     {
         ::fseek(m_pDrive->fpFile, foffset, SEEK_SET);
-        count = (uint32_t) ::fread(data, 1, 5120, m_pDrive->fpFile);
-        //TODO: Контроль ошибок чтения
+        size_t count = ::fread(data, 1, 5120, m_pDrive->fpFile);
+        if (count < 5120 && ::ferror(m_pDrive->fpFile))
+            DebugLog(_T("Floppy PREPARE TRACK READ FAILED\r\n"));
+        // A short read past the end of the image leaves the rest of the track zeroed
     }
 
     // Fill m_data array and m_marker array with marked data
@@ -488,8 +488,8 @@ void CFloppyController::FlushChanges()
 
         // Save data into the file
         ::fseek(m_pDrive->fpFile, foffset, SEEK_SET);
-        uint32_t dwBytesWritten = (uint32_t) ::fwrite(data, 1, 5120, m_pDrive->fpFile);
-        //TODO: Проверка на ошибки записи
+        if (::fwrite(data, 1, 5120, m_pDrive->fpFile) != 5120)
+            DebugLog(_T("Floppy FLUSH WRITE FAILED\r\n"));
     }
     else
     {
@@ -595,10 +595,10 @@ static bool DecodeTrackData(const uint8_t* pRaw, uint8_t* pDest)
         if (dataptr >= FLOPPY_RAWTRACKSIZE) return false;  // Something wrong
         if (pRaw[dataptr++] != 0xfe) return false;  // Marker not found
 
-        uint8_t sectcyl, secthd, sectsec, sectno = 0;
-        if (dataptr < FLOPPY_RAWTRACKSIZE) sectcyl = pRaw[dataptr++];
-        if (dataptr < FLOPPY_RAWTRACKSIZE) secthd  = pRaw[dataptr++];
-        if (dataptr < FLOPPY_RAWTRACKSIZE) sectsec = pRaw[dataptr++];
+        uint8_t sectno = 0;
+        if (dataptr < FLOPPY_RAWTRACKSIZE) dataptr++;  // Skip the cylinder number
+        if (dataptr < FLOPPY_RAWTRACKSIZE) dataptr++;  // Skip the head number
+        if (dataptr < FLOPPY_RAWTRACKSIZE) dataptr++;  // Skip the sector number
         if (dataptr < FLOPPY_RAWTRACKSIZE) sectno  = pRaw[dataptr++];
         if (dataptr >= FLOPPY_RAWTRACKSIZE) return false;  // Something wrong
 
