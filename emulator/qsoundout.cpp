@@ -1,15 +1,18 @@
 ﻿#include "qsoundout.h"
-#include "QAudioFormat"
+#include <QAudioFormat>
 
-QSoundOut::QSoundOut(QObject *parent) :
-    QObject(parent)
+// Delays, in sample frames (one frame is a left and a right sample)
+static const int BACKEND_BUFFER_FRAMES = SAMPLERATE * 60 / 1000;  // Audio backend buffer: 60 ms
+static const int RING_MAX_FRAMES = SAMPLERATE * 150 / 1000;       // More in the ring: the emulator runs ahead...
+static const int RING_TARGET_FRAMES = SAMPLERATE * 60 / 1000;     // ...drop the oldest sound down to 60 ms
+static const int RING_SIZE = (RING_MAX_FRAMES + 1) * CHANNELS;
+
+QSoundOut::QSoundOut()
 {
-    rcnt = 0;
-    rrd = 0;
-    rwr = 0;
-    fptr = 0;
     m_audio = nullptr;
-    m_dev = nullptr;
+    m_ring.resize(RING_SIZE);
+    m_ringRead = m_ringCount = 0;
+    m_lastLeft = m_lastRight = 0;
 
     QAudioFormat fmt;
     fmt.setSampleRate(SAMPLERATE);
@@ -19,95 +22,73 @@ QSoundOut::QSoundOut(QObject *parent) :
     fmt.setCodec("audio/pcm");
     fmt.setSampleType(QAudioFormat::SignedInt);
 
-    m_audio = new QAudioOutput(fmt, this);
-    if (m_audio == nullptr)
-        return;
-    connect(m_audio, SIGNAL(notify()), this, SLOT(OnNotify()));
-    m_audio->setBufferSize(FRAMEBYTES * 2);
-    m_audio->setNotifyInterval(40); //1/25 sec = 40mS
-    m_dev = m_audio->start();
-    if (m_dev == nullptr)
-    {
-        disconnect(this, SLOT(OnNotify()));
-        delete(m_audio);
-        m_audio = nullptr;
-        return;
-    }
+    // Unbuffered: QIODevice would otherwise read ahead 16 KB (186 ms) at a time, more than the ring holds
+    open(QIODevice::ReadOnly | QIODevice::Unbuffered);
 
-    m_kick.setSingleShot(true);
-    m_kick.connect(&m_kick, SIGNAL(timeout()), this, SLOT(OnNotify()));
-    m_kick.start(40); //kick it first!
+    // The audio output and its refill timer run in the audio thread
+    m_thread.setObjectName("Sound");
+    moveToThread(&m_thread);
+    m_thread.start(QThread::TimeCriticalPriority);
+    QMetaObject::invokeMethod(this, [this, fmt]
+    {
+        m_audio = new QAudioOutput(fmt, this);
+        m_audio->setBufferSize(BACKEND_BUFFER_FRAMES * CHANNELS * (SAMPLESIZE / 8));
+        m_audio->start(this);
+    }, Qt::BlockingQueuedConnection);
 }
 
 QSoundOut::~QSoundOut()
 {
-    if (m_dev)
+    QMetaObject::invokeMethod(this, [this]
     {
         m_audio->stop();
-        disconnect(this, SLOT(OnNotify()));
-        delete(m_audio); //this will delete m_dev too!!!!
+        delete m_audio;
         m_audio = nullptr;
-    }
+    }, Qt::BlockingQueuedConnection);
+    m_thread.quit();
+    m_thread.wait();
+    close();
 }
 
-void QSoundOut::OnNotify()
+// Called by the audio backend; never leaves it short, so the stream does not stop and restart
+qint64 QSoundOut::readData(char *data, qint64 maxlen)
 {
-    char dummy[FRAMEBYTES];
+    qint16* out = reinterpret_cast<qint16*>(data);
+    int frames = int(maxlen / (CHANNELS * sizeof(qint16)));
 
-    if ((m_dev == nullptr) || (m_audio == nullptr))
-        return;
+    QMutexLocker locker(&m_lock);
+    for (int i = 0; i < frames; i++)
+    {
+        if (m_ringCount > 0)
+        {
+            m_lastLeft = m_ring[m_ringRead];
+            m_lastRight = m_ring[m_ringRead + 1];
+            m_ringRead = (m_ringRead + CHANNELS) % RING_SIZE;
+            m_ringCount -= CHANNELS;
+        }
+        *out++ = m_lastLeft;
+        *out++ = m_lastRight;
+    }
+    return qint64(frames) * CHANNELS * sizeof(qint16);
+}
 
-    m_lock.lock();
-    if (rcnt)
-    {
-        m_dev->write((const char*)&rbuf[rrd], (qint64)FRAMEBYTES);
-        rrd++;
-        if (rrd >= BUFFERS)
-            rrd = 0;
-        rcnt--;
-    }
-    else
-    {
-        memset(dummy, 0, FRAMEBYTES);
-        m_dev->write((const char*)dummy, (qint64)FRAMEBYTES);
-    }
-    m_lock.unlock();
+qint64 QSoundOut::writeData(const char * /*data*/, qint64 /*len*/)
+{
+    return -1;  // Read only
 }
 
 void QSoundOut::FeedDAC(unsigned short left, unsigned short right)
 {
-    if ((m_dev == nullptr) || (m_audio == nullptr))
-        return;
-    switch (SAMPLESIZE)
+    QMutexLocker locker(&m_lock);
+    if (m_ringCount >= RING_MAX_FRAMES * CHANNELS)
     {
-    case 8:
-        fbuf[fptr++] = left >> 8;
-        fbuf[fptr++] = right >> 8;
-        break;
-    case 16:
-        fbuf[fptr++] = left & 0xff;
-        fbuf[fptr++] = left >> 8;
-        fbuf[fptr++] = right & 0xff;
-        fbuf[fptr++] = right >> 8;
-        break;
+        // The emulator ran ahead of the sound card clock: drop the oldest sound, keep the delay short
+        int drop = m_ringCount - RING_TARGET_FRAMES * CHANNELS;
+        m_ringRead = (m_ringRead + drop) % RING_SIZE;
+        m_ringCount -= drop;
     }
-    if (fptr >= FRAMEBYTES)
-    {
-        fptr = 0;
-        m_lock.lock();
-        if (rcnt >= BUFFERS)
-        {
-            m_dev->write((const char*)&rbuf[rrd], (qint64)FRAMEBYTES);
-            rrd++;
-            if (rrd >= BUFFERS)
-                rrd = 0;
-            rcnt--;
-        }
-        memcpy(&rbuf[rwr], fbuf, FRAMEBYTES);
-        rwr++;
-        if (rwr >= BUFFERS)
-            rwr = 0;
-        rcnt++;
-        m_lock.unlock();
-    }
+    int write = (m_ringRead + m_ringCount) % RING_SIZE;
+    m_ring[write] = qint16(left);
+    m_ring[write + 1] = qint16(right);
+    m_ringCount += CHANNELS;
 }

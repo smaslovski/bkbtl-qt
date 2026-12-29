@@ -1,45 +1,43 @@
 ﻿#ifndef QSOUNDOUT_H
 #define QSOUNDOUT_H
 
-#include <QObject>
 #include <QAudioOutput>
 #include <QIODevice>
 #include <QMutex>
-#include <QTimer>
+#include <QThread>
+#include <QVector>
 
 #define SAMPLERATE          22050
-#define FRAMESAMPLES        (SAMPLERATE/25)
 #define SAMPLESIZE          16
 #define CHANNELS            2
-#define FRAMEBYTES          ((FRAMESAMPLES)*(SAMPLESIZE/8)*CHANNELS)
-#define BUFFERS             5
 
-class QSoundOut : public QObject
+// Sound output in pull mode: the emulator feeds samples into a ring buffer, the audio backend reads them
+// when it needs them. The ring keeps a bounded amount of sound, so the delay stays short.
+// The audio output lives in its own thread: in the GUI thread, emulator frames and repaints delayed
+// the refills of the short backend buffer, so it ran dry now and then and the delay kept growing.
+// FeedDAC() may be called from any thread.
+class QSoundOut : public QIODevice
 {
     Q_OBJECT
 public:
-    explicit QSoundOut(QObject *parent = nullptr);
+    QSoundOut();  // No parent: the object moves to the audio thread
     ~QSoundOut();
 
-signals:
-
-public slots:
     void FeedDAC(unsigned short left, unsigned short right);
+    bool isSequential() const override { return true; }
 
-private slots:
-    void OnNotify();
+protected:
+    qint64 readData(char *data, qint64 maxlen) override;
+    qint64 writeData(const char *data, qint64 len) override;
 
 private:
+    QThread m_thread;
     QAudioOutput * m_audio;
-    QIODevice * m_dev;
     QMutex  m_lock;
-    QTimer m_kick;
-    unsigned char rbuf[BUFFERS][FRAMEBYTES];
-    unsigned char fbuf[FRAMEBYTES];
-    int rcnt;
-    int rrd;
-    int rwr;
-    int fptr;
+    QVector<qint16> m_ring;  // Interleaved stereo samples
+    int m_ringRead;          // Index of the oldest sample
+    int m_ringCount;         // Samples in the ring
+    qint16 m_lastLeft, m_lastRight;  // Repeated when the ring runs dry, the BK speaker keeps its level
 };
 
 #endif // QSOUNDOUT_H
