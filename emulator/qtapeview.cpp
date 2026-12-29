@@ -95,7 +95,8 @@ void QTapeView::doTapeOpen()
 
     // File Open dialog
     QFileDialog dlg;
-    dlg.setNameFilter(tr("WAV files (*.wav)|All Files (*.*)"));
+    dlg.setWindowTitle(tr("Open WAV File"));
+    dlg.setNameFilter(tr("WAV files (*.wav);;All files (*)"));
     if (dlg.exec() == QDialog::Rejected)
         return;
 
@@ -115,7 +116,8 @@ void QTapeView::doTapeSave()
     // File Save dialog
     QFileDialog dlg;
     dlg.setAcceptMode(QFileDialog::AcceptSave);
-    dlg.setNameFilter(tr("WAV files (*.wav)|All Files (*.*)"));
+    dlg.setWindowTitle(tr("Save WAV File"));
+    dlg.setNameFilter(tr("WAV files (*.wav);;All files (*)"));
     if (dlg.exec() == QDialog::Rejected)
         return;
 

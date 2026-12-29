@@ -403,6 +403,7 @@ void MainWindow::fileLoadBin()
 {
     // Open file dialog
     QFileDialog dlg;
+    dlg.setWindowTitle(tr("Load BIN Image"));
     dlg.setNameFilter("BK binary images (*.bin)");
     if (dlg.exec() == QDialog::Rejected)
         return;
@@ -472,6 +473,7 @@ void MainWindow::saveStateImage()
 {
     QFileDialog dlg;
     dlg.setAcceptMode(QFileDialog::AcceptSave);
+    dlg.setWindowTitle(tr("Save State Image"));
     dlg.setNameFilter(tr("BK state images (*.bkst)"));
     if (dlg.exec() == QDialog::Rejected)
         return;
@@ -488,6 +490,7 @@ void MainWindow::saveStateImage(const QString& strFileName)
 void MainWindow::loadStateImage()
 {
     QFileDialog dlg;
+    dlg.setWindowTitle(tr("Load State Image"));
     dlg.setNameFilter(tr("BK state images (*.bkst)"));
     if (dlg.exec() == QDialog::Rejected)
         return;
@@ -515,6 +518,7 @@ void MainWindow::saveScreenshotAs()
 {
     QFileDialog dlg;
     dlg.setAcceptMode(QFileDialog::AcceptSave);
+    dlg.setWindowTitle(tr("Save Screenshot"));
     dlg.setNameFilter(tr("PNG images (*.png)"));
     if (dlg.exec() == QDialog::Rejected)
         return;
@@ -709,6 +713,7 @@ void MainWindow::emulatorFloppy(int slot)
     else
     {
         QFileDialog dlg;
+        dlg.setWindowTitle(tr("Attach Floppy Image to Drive %1:").arg(QChar('A' + slot)));
         dlg.setNameFilter(tr("BK floppy images (*.img *.bkd)"));
         if (dlg.exec() == QDialog::Rejected)
             return;
@@ -813,6 +818,7 @@ void MainWindow::scriptRun()
 
     QFileDialog dlg;
     dlg.setAcceptMode(QFileDialog::AcceptOpen);
+    dlg.setWindowTitle(tr("Run Script"));
     dlg.setNameFilter(tr("Script files (*.js)"));
     if (dlg.exec() == QDialog::Rejected)
         return;

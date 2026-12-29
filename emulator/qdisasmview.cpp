@@ -161,6 +161,7 @@ void QDisasmView::showHideSubtitles()
     else
     {
         QFileDialog dlg;
+        dlg.setWindowTitle(tr("Load Disasm Subtitles"));
         dlg.setNameFilter(tr("Disasm subtitles (*.lst)"));
         if (dlg.exec() == QDialog::Rejected)
             return;
