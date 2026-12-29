@@ -17,6 +17,11 @@ QInstrHistoryView::QInstrHistoryView()
     m_scrollBar = new QScrollBar(Qt::Vertical, this);
     m_scrollBar->setVisible(true);  // Always visible, disabled when there is nothing to scroll
     connect(m_scrollBar, SIGNAL(valueChanged(int)), this, SLOT(scrollBarChanged(int)));
+
+    // Wide enough for "NNN AAAAAA MNEMO ARGUMENTS" with short arguments, as the disasm view sets its own minimum;
+    // without it the dock next to the disasm view gets squeezed to the index column
+    QFontMetrics fontmetrics(Common_GetMonospacedFont());
+    setMinimumWidth(fontmetrics.averageCharWidth() * 32 + m_scrollBar->sizeHint().width());
 }
 
 // Update after Run or Step: take the snapshot of the history ring
