@@ -117,6 +117,7 @@ private:
     double m_frameLeftover;        // Accumulated milliseconds not yet turned into frames
 
     void setConfiguration(int configuration);
+    void updateCentralWidgetSize();
 };
 
 #endif // MAINWINDOW_H

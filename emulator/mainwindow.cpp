@@ -125,9 +125,7 @@ MainWindow::MainWindow(QWidget *parent) :
     vboxlayout->addWidget(m_screen);
     vboxlayout->addWidget(m_keyboard);
     ui->centralWidget->setLayout(vboxlayout);
-    ui->centralWidget->setMaximumHeight(m_screen->maximumHeight() + m_keyboard->maximumHeight());
-    int maxwid = m_screen->maximumWidth() > m_keyboard->maximumWidth() ? m_screen->maximumWidth() : m_keyboard->maximumWidth();
-    ui->centralWidget->setMaximumWidth(maxwid);
+    updateCentralWidgetSize();
 
     m_dockDebug = new QDockWidget(tr("Debug"));
     m_dockDebug->setObjectName("dockDebug");
@@ -258,10 +256,7 @@ void MainWindow::restoreSettings(QSettings * settings)
     int scrViewMode = Global_getSettings()->value("MainWindow/ScreenMode").toInt();
     m_screen->setMode(scrViewMode);
 
-    // Update centralWidget size
-    ui->centralWidget->setMaximumHeight(m_screen->maximumHeight() + m_keyboard->maximumHeight());
-    int maxwid = m_screen->maximumWidth() > m_keyboard->maximumWidth() ? m_screen->maximumWidth() : m_keyboard->maximumWidth();
-    ui->centralWidget->setMaximumWidth(maxwid);
+    updateCentralWidgetSize();
 
     QByteArray geometry = Global_getSettings()->value("MainWindow/Geometry").toByteArray();
     if (!geometry.isEmpty())
@@ -649,9 +644,16 @@ void MainWindow::emulatorScreenMode(int mode)
     m_screen->setMode(mode);
     updateMenu();
 
-    //Update centralWidget size
-    ui->centralWidget->setMaximumHeight(m_screen->maximumHeight() + m_keyboard->maximumHeight());
-    ui->centralWidget->setMaximumWidth(m_screen->maximumWidth());
+    updateCentralWidgetSize();
+}
+
+// The central widget holds the toolbar, the screen and the keyboard, one above the other
+void MainWindow::updateCentralWidgetSize()
+{
+    ui->centralWidget->setMaximumHeight(ui->mainToolBar->sizeHint().height() +
+            m_screen->maximumHeight() + m_keyboard->maximumHeight());
+    int maxwid = qMax(m_screen->maximumWidth(), m_keyboard->maximumWidth());
+    ui->centralWidget->setMaximumWidth(maxwid);
 }
 
 void MainWindow::configurationBK0010Basic() { setConfiguration(BK_CONF_BK0010_BASIC); }
