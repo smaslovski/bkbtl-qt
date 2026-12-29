@@ -417,7 +417,7 @@ void MainWindow::fileLoadBin()
     // Open file dialog
     QFileDialog dlg;
     dlg.setWindowTitle(tr("Load BIN Image"));
-    dlg.setNameFilter("BK binary images (*.bin)");
+    dlg.setNameFilter(tr("BK binary images (*.bin *.BIN);;All files (*)"));  // Both cases: the GTK dialog matches case-sensitively
     if (dlg.exec() == QDialog::Rejected)
         return;
 
@@ -798,7 +798,7 @@ void MainWindow::emulatorFloppy(int slot)
     {
         QFileDialog dlg;
         dlg.setWindowTitle(tr("Attach Floppy Image to Drive %1:").arg(QChar('A' + slot)));
-        dlg.setNameFilter(tr("BK floppy images (*.img *.bkd)"));
+        dlg.setNameFilter(tr("BK floppy images (*.img *.bkd *.IMG *.BKD);;All files (*)"));  // Both cases: the GTK dialog matches case-sensitively
         if (dlg.exec() == QDialog::Rejected)
             return;
 

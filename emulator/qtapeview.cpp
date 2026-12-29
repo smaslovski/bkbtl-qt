@@ -96,7 +96,7 @@ void QTapeView::doTapeOpen()
     // File Open dialog
     QFileDialog dlg;
     dlg.setWindowTitle(tr("Open WAV File"));
-    dlg.setNameFilter(tr("WAV files (*.wav);;All files (*)"));
+    dlg.setNameFilter(tr("WAV files (*.wav *.WAV);;All files (*)"));  // Both cases: the GTK dialog matches case-sensitively
     if (dlg.exec() == QDialog::Rejected)
         return;
 
