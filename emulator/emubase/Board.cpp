@@ -31,6 +31,7 @@ CMotherboard::CMotherboard() :
     m_okSoundAY = false;
     m_nSoundAYReg = 0;
     m_SoundChanges = 0;
+    m_SoundHighTicks = m_SoundTicks = 0;
     m_CPUbps = nullptr;
 
     // Allocate memory for RAM and ROM
@@ -440,8 +441,16 @@ bool CMotherboard::SystemFrame()
 
         // AUDIO tick, exactly audioSamplesPerFrame times a frame. A fixed step of 23 ticks gave 435 samples,
         // 1.4% short of the sample rate: the sound output ran dry and cracked.
-        if ((frameticks * audioSamplesPerFrame) % 10000 < audioSamplesPerFrame)
-            DoSound();
+        // A sample is the speaker level averaged over the ticks since the previous one, not the level
+        // at this tick: a box filter against the aliasing of the fast speaker edges.
+        if ((frameticks * audioSamplesPerFrame) % 10000 < audioSamplesPerFrame && m_SoundTicks > 0)
+        {
+            DoSound((uint8_t)((m_SoundHighTicks * 255 + m_SoundTicks / 2) / m_SoundTicks));
+            m_SoundHighTicks = m_SoundTicks = 0;
+        }
+        if (m_Port177716tap & 0100)
+            m_SoundHighTicks++;
+        m_SoundTicks++;
 
         if ((m_TapeReadCallback != nullptr || m_TapeWriteCallback != nullptr) && frameticks % frameTapeTicks == 0)
         {
@@ -1269,15 +1278,18 @@ uint16_t CMotherboard::GetKeyboardRegister() const
     return res;
 }
 
-void CMotherboard::DoSound(void)
+// speakerLevel: the speaker level averaged over the sample period, 0 to 255
+void CMotherboard::DoSound(uint8_t speakerLevel)
 {
-    uint8_t soundValue = (m_Port177716tap & 0100) != 0 ? 0xff : 0;
+    uint8_t soundValue = speakerLevel;
     if (m_okSoundAY)
     {
         uint8_t bufferay[2];
         m_pSoundAY->Callback(bufferay, sizeof(bufferay));
         uint8_t valueay = bufferay[sizeof(bufferay) - 1];
-        soundValue = soundValue | valueay;
+        // The larger one: the same as the former bitwise OR when the speaker is fully on or off
+        if (valueay > soundValue)
+            soundValue = valueay;
     }
 
     if (m_SoundPrevValue == 0 && soundValue != 0)

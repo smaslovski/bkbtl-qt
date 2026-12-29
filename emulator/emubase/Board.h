@@ -298,6 +298,8 @@ private:
     uint32_t    m_dwTrace;  // Trace flags
     int         m_SoundPrevValue;  // Previous value of the sound signal
     int         m_SoundChanges;  // Sound signal 0 to 1 changes since the beginning of the frame
+    int         m_SoundHighTicks;  // Frame ticks with the speaker bit set, since the last sound sample
+    int         m_SoundTicks;      // Frame ticks since the last sound sample
 private:
     TAPEREADCALLBACK m_TapeReadCallback;
     TAPEWRITECALLBACK m_TapeWriteCallback;
@@ -305,7 +307,7 @@ private:
     SOUNDGENCALLBACK m_SoundGenCallback;
     TELETYPECALLBACK m_TeletypeCallback;
 private:
-    void        DoSound();
+    void        DoSound(uint8_t speakerLevel);
 };
 
 
