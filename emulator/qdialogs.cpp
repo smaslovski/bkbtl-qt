@@ -78,7 +78,7 @@ void QInputOctalDialog::accept()
     quint16 value;
     if (text.isEmpty() || !ParseOctalValue(text.toLatin1().data(), &value))
     {
-        QMessageBox::warning(this, nullptr, tr("Please enter correct octal value."));
+        QMessageBox::warning(this, nullptr, tr("Please enter a valid octal value."));
         return;
     }
 
@@ -99,7 +99,7 @@ QAboutDialog::QAboutDialog(QWidget * parent)
     m_authorsLabel.setText(tr("Author:\r\nNikita Zimin (nzeemin@gmail.com)"));
     m_thanksLabel.setText(tr("Special thanks to:\nAlexey Kisly"));
     m_linkLabel.setText(tr("<a href=\"https://github.com/nzeemin/bkbtl-qt\">https://github.com/nzeemin/bkbtl-qt</a>"));
-    m_disclaimerLabel.setText(tr("This program is provided by authors and contributors AS IS, with absolutely no warranty of any kind.  Please use it on your own risk."));
+    m_disclaimerLabel.setText(tr("This program is provided by the authors and contributors AS IS, with absolutely no warranty of any kind.  Use it at your own risk."));
     m_bottomLabel.setText(tr("Build date:\t%1 %2\nQt version:\t%3").arg(__DATE__).arg(__TIME__).arg(QT_VERSION_STR));
 
     m_linkLabel.setOpenExternalLinks(true);

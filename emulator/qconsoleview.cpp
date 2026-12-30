@@ -20,7 +20,7 @@ QString QConsoleView::MESSAGE_INVALID_REGNUM;
 QConsoleView::QConsoleView()
 {
     MESSAGE_UNKNOWN_COMMAND = QConsoleView::tr("  Unknown command.\r\n");
-    MESSAGE_WRONG_VALUE = QConsoleView::tr("  Wrong value.\r\n");
+    MESSAGE_WRONG_VALUE = QConsoleView::tr("  Invalid value.\r\n");
     MESSAGE_INVALID_REGNUM = QConsoleView::tr("  Invalid register number, 0..7 expected.\r\n");
 
     setMinimumSize(320, 120);
@@ -50,7 +50,7 @@ QConsoleView::QConsoleView()
     QObject::connect(m_edit, SIGNAL(returnPressed()), this, SLOT(execConsoleCommand()));
     QObject::connect(m_edit, SIGNAL(textEdited(QString)), this, SLOT(commandEdited()));
 
-    this->print(tr("Use 'h' command to show help.\r\n\r\n"));
+    this->print(tr("Use the 'h' command to show help.\r\n\r\n"));
 }
 
 QConsoleView::~QConsoleView()
@@ -222,22 +222,22 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  d          Disassemble from PC; use D for short format\r\n"
             "  dXXXXXX    Disassemble from address XXXXXX\r\n"
             "  g          Go; free run\r\n"
-            "  gXXXXXX    Go; run processor until breakpoint at address XXXXXX\r\n"
+            "  gXXXXXX    Go; run the processor until a breakpoint at address XXXXXX\r\n"
             "  m          Memory dump at current address\r\n"
             "  mXXXXXX    Memory dump at address XXXXXX\r\n"
-            "  mrN        Memory dump at address from register N; N=0..7\r\n"
+            "  mrN        Memory dump at the address in register N; N=0..7\r\n"
             "  mXXXXXX YYYYYY  Set memory value at address XXXXXX\r\n"
             "  r          Show register values\r\n"
-            "  rN         Show value of register N; N=0..7,ps\r\n"
+            "  rN         Show the value of register N; N=0..7,ps\r\n"
             "  rN XXXXXX  Set register N to value XXXXXX; N=0..7,ps\r\n"
-            "  s          Step Into; executes one instruction\r\n"
-            "  so         Step Over; executes and stops after the current instruction\r\n"
-            "  b          List breakpoints set\r\n"
+            "  s          Step Into; execute one instruction\r\n"
+            "  so         Step Over; run and stop after the current instruction\r\n"
+            "  b          List the breakpoints\r\n"
             "  bXXXXXX    Set breakpoint at address XXXXXX\r\n"
             "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
             "  bc         Remove all breakpoints\r\n"
-            "  u          Save memory dump to file memdump.bin\r\n"
-            "  uXXXXXX YYYYYY  Save memory fragment to file memdump.bin\r\n"
+            "  u          Save a memory dump to file memdump.bin\r\n"
+            "  uXXXXXX YYYYYY  Save a memory fragment to file memdump.bin\r\n"
             "  mo         Type MO<Enter> (BASIC) or P M<Enter> (FOCAL) to exit to Monitor\r\n"
                   ));
 }
@@ -350,7 +350,7 @@ void QConsoleView::saveMemoryDump(quint16 addr1, quint16 addr2)
 {
     if (addr2 <= addr1)
     {
-        print(tr("  End address should be greater than start address.\r\n"));
+        print(tr("  The end address must be greater than the start address.\r\n"));
         return;
     }
 
@@ -486,7 +486,7 @@ void QConsoleView::cmdRemoveBreakpointAtAddress(const ConsoleCommandParams & par
 
     bool result = Emulator_RemoveCPUBreakpoint(value);
     if (!result)
-        this->print("  Failed to remove breakpoint.\r\n");
+        this->print(tr("  Failed to remove breakpoint.\r\n"));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }

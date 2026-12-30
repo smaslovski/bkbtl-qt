@@ -41,7 +41,7 @@ QDisasmView::QDisasmView()
 
 void QDisasmView::updateWindowText()
 {
-    QString buffer = QString(tr("Disassemble"));
+    QString buffer = QString(tr("Disassembly"));
     if (!m_SubtitleItems.isEmpty())
         buffer.append(tr(" - Subtitles"));
     parentWidget()->setWindowTitle(buffer);

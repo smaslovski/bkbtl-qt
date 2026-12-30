@@ -30,15 +30,15 @@ void ParseCommandLine(int argc, char *argv[]);
 const char CommandLineHelp[] =
     "Command line options:\n"
     OPTIONSTR "h " OPTIONSTR "help    Show command line options\n"
-    OPTIONSTR "autostart " OPTIONSTR "autostarton    Start emulation on window open\n"
-    OPTIONSTR "noautostart " OPTIONSTR "autostartoff    Do not start emulation on window open\n"
+    OPTIONSTR "autostart " OPTIONSTR "autostarton    Start emulation when the window opens\n"
+    OPTIONSTR "noautostart " OPTIONSTR "autostartoff    Do not start emulation when the window opens\n"
     OPTIONSTR "sound " OPTIONSTR "soundon    Turn sound on\n"
     OPTIONSTR "nosound " OPTIONSTR "soundoff    Turn sound off\n"
-    OPTIONSTR "debug " OPTIONSTR "debugon " OPTIONSTR "debugger    Show the debugger on window open\n"
-    OPTIONSTR "nodebug " OPTIONSTR "debugoff    Do not show the debugger on window open\n"
-    OPTIONSTR "vm1g    Emulate K1801VM1G processor (MUL instruction, timer interrupt)\n"
-    OPTIONSTR "novm1g " OPTIONSTR "vm1goff    Emulate K1801VM1A/B/V processor\n"
-    OPTIONSTR "diskN:filePath   Attach floppy image filePath to drive N (N = A..D)\n";
+    OPTIONSTR "debug " OPTIONSTR "debugon " OPTIONSTR "debugger    Show the debugger when the window opens\n"
+    OPTIONSTR "nodebug " OPTIONSTR "debugoff    Do not show the debugger when the window opens\n"
+    OPTIONSTR "vm1g    Emulate the K1801VM1G processor (MUL instruction, timer interrupt)\n"
+    OPTIONSTR "novm1g " OPTIONSTR "vm1goff    Emulate the K1801VM1A/B/V processor\n"
+    OPTIONSTR "diskN:filePath   Attach the floppy image filePath to drive N (N = A..D)\n";
 
 
 int main(int argc, char *argv[])

@@ -134,10 +134,10 @@ MainWindow::MainWindow(QWidget *parent) :
     m_dockDebug->setObjectName("dockDebug");
     m_dockDebug->setWidget(m_debug);
     m_dockDebug->setFeatures(m_dockDebug->features() & ~QDockWidget::DockWidgetClosable);
-    m_dockDisasm = new QDockWidget(tr("Disassemble"));
+    m_dockDisasm = new QDockWidget(tr("Disassembly"));
     m_dockDisasm->setObjectName("dockDisasm");
     m_dockDisasm->setWidget(m_disasm);
-    m_dockInstrHistory = new QDockWidget(tr("Instructions History"));
+    m_dockInstrHistory = new QDockWidget(tr("Instruction History"));
     m_dockInstrHistory->setObjectName("dockInstrHistory");
     m_dockInstrHistory->setWidget(m_instrHistory);
     m_dockMemory = new QDockWidget(tr("Memory"));
@@ -159,7 +159,7 @@ MainWindow::MainWindow(QWidget *parent) :
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockDebug, Qt::Vertical);
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockDisasm, Qt::Vertical);
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockInstrHistory, Qt::Vertical);
-    this->splitDockWidget(m_dockDisasm, m_dockInstrHistory, Qt::Horizontal);  // Instructions History is right to Disasm
+    this->splitDockWidget(m_dockDisasm, m_dockInstrHistory, Qt::Horizontal);  // Instruction History is to the right of Disasm
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockMemory, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockTape, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockConsole, Qt::Vertical);
@@ -753,7 +753,7 @@ void MainWindow::configurationBK0011Fdd()   { setConfiguration(BK_CONF_BK0011_FD
 void MainWindow::configurationVM1G()
 {
     // Ask user -- we have to reset machine to change the processor
-    if (!AlertOkCancel(tr("Reset required after processor change.\nAre you agree?")))
+    if (!AlertOkCancel(tr("A reset is required after changing the processor.\nProceed?")))
     {
         updateMenu();  // Revert the check mark toggled by the action
         return;
@@ -775,7 +775,7 @@ void MainWindow::setConfiguration(int configuration)
         return;
 
     // Ask user -- we have to reset machine to change configuration
-    if (!AlertOkCancel(tr("Reset required after configuration change.\nAre you agree?")))
+    if (!AlertOkCancel(tr("A reset is required after changing the configuration.\nProceed?")))
         return;
 
     // Change configuration
@@ -807,7 +807,7 @@ void MainWindow::emulatorFloppy(int slot)
 
         if (! g_pBoard->AttachFloppyImage(slot, sFileName))
         {
-            AlertWarning(tr("Failed to attach floppy image."));
+            AlertWarning(tr("Failed to attach the floppy image."));
             return;
         }
 

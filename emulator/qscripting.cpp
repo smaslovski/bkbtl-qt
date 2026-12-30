@@ -297,13 +297,13 @@ void QScriptWindow::runScript(const QString & script)
     QString message;
     for (;;)
     {
-        m_static.setText(tr("Syntax check..."));
+        m_static.setText(tr("Checking syntax..."));
         Global_getApplication()->processEvents();
 
         QScriptSyntaxCheckResult checkResult = QScriptEngine::checkSyntax(script);
         if (checkResult.state() != QScriptSyntaxCheckResult::Valid)
         {
-            message.append(tr("Syntax check FAILED:\n\n%1\n\nat line %2 column %3.")
+            message.append(tr("Syntax check FAILED:\n\n%1\n\nat line %2, column %3.")
                     .arg(checkResult.errorMessage())
                     .arg(checkResult.errorLineNumber())
                     .arg(checkResult.errorColumnNumber()));
