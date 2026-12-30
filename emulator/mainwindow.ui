@@ -52,6 +52,8 @@
     <addaction name="actionSoundCovox"/>
     <addaction name="actionSoundCovoxStereo"/>
     <addaction name="actionSoundAY"/>
+    <addaction name="separator"/>
+    <addaction name="actionNumPadJoystick"/>
    </widget>
    <widget class="QMenu" name="menuDrives">
     <property name="enabled">
@@ -553,6 +555,17 @@
    </property>
    <property name="text">
     <string>Covox Stereo</string>
+   </property>
+  </action>
+  <action name="actionNumPadJoystick">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>NumPad Joystick</string>
+   </property>
+   <property name="toolTip">
+    <string>Joystick on port 177714: 8, 2, 4, 6 are the directions; 7, 1, 9, 3 are the buttons 1 to 4</string>
    </property>
   </action>
   <action name="actionSoundAY">

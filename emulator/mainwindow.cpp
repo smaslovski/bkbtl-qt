@@ -73,6 +73,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionSoundCovox, SIGNAL(triggered()), this, SLOT(soundCovox()));
     QObject::connect(ui->actionSoundCovoxStereo, SIGNAL(triggered()), this, SLOT(soundCovoxStereo()));
     QObject::connect(ui->actionSoundAY, SIGNAL(triggered()), this, SLOT(soundAY()));
+    QObject::connect(ui->actionNumPadJoystick, SIGNAL(triggered()), this, SLOT(numPadJoystick()));
 
     QSignalMapper* mapScreenMode = new QSignalMapper(this);
     mapScreenMode->setMapping(ui->actionEmulatorScreen0, 0);
@@ -303,6 +304,7 @@ void MainWindow::updateMenu()
     ui->actionSoundCovox->setChecked(Settings_GetSoundCovox() == COVOX_MONO);
     ui->actionSoundCovoxStereo->setChecked(Settings_GetSoundCovox() == COVOX_STEREO);
     ui->actionSoundAY->setChecked(Settings_GetSoundAY());
+    ui->actionNumPadJoystick->setChecked(Settings_GetNumPadJoystick());
 
     ui->actionViewKeyboard->setChecked(m_keyboard->isVisible());
     ui->actionViewTape->setChecked(m_dockTape->isVisible());
@@ -679,6 +681,13 @@ void MainWindow::soundCovoxStereo()
     int mode = (Settings_GetSoundCovox() == COVOX_STEREO) ? COVOX_OFF : COVOX_STEREO;
     Settings_SetSoundCovox(mode);
     Emulator_SetCovox(mode);
+    updateMenu();
+}
+
+void MainWindow::numPadJoystick()
+{
+    Settings_SetNumPadJoystick(!Settings_GetNumPadJoystick());
+    m_screen->releaseJoystick();
     updateMenu();
 }
 

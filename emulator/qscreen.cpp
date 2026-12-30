@@ -10,6 +10,7 @@ QEmulatorScreen::QEmulatorScreen(QWidget *parent) :
 
     m_image = nullptr;
     m_mode = 0;
+    m_joystickHeld = 0;
 
     createDisplay();
 }
@@ -89,6 +90,47 @@ void QEmulatorScreen::paintEvent(QPaintEvent * /*event*/)
     painter.fillRect(rect(), QColor(115, 115, 115));
 }
 
+// The joystick scan code for a key of the numeric keypad, or 0; the same with NumLock on and off
+static quint8 NumPadKeyToJoystick(const QKeyEvent *event)
+{
+    if ((event->modifiers() & Qt::KeypadModifier) == 0)
+        return 0;
+#ifdef Q_OS_MACOS
+    // On macOS the arrow keys have the keypad flag too
+    if (event->nativeVirtualKey() >= 123 && event->nativeVirtualKey() <= 126)
+        return 0;
+#endif
+    switch (event->key())
+    {
+    case Qt::Key_8: case Qt::Key_Up:       return BK_KEY_JOYSTICK_UP;
+    case Qt::Key_2: case Qt::Key_Down:     return BK_KEY_JOYSTICK_DOWN;
+    case Qt::Key_4: case Qt::Key_Left:     return BK_KEY_JOYSTICK_LEFT;
+    case Qt::Key_6: case Qt::Key_Right:    return BK_KEY_JOYSTICK_RIGHT;
+    case Qt::Key_7: case Qt::Key_Home:     return BK_KEY_JOYSTICK_BUTTON1;
+    case Qt::Key_1: case Qt::Key_End:      return BK_KEY_JOYSTICK_BUTTON2;
+    case Qt::Key_9: case Qt::Key_PageUp:   return BK_KEY_JOYSTICK_BUTTON3;
+    case Qt::Key_3: case Qt::Key_PageDown: return BK_KEY_JOYSTICK_BUTTON4;
+    }
+    return 0;
+}
+
+void QEmulatorScreen::releaseJoystick()
+{
+    for (int i = 0; i < 8; i++)
+    {
+        if (m_joystickHeld & (1 << i))
+            Emulator_KeyEvent(BK_KEY_JOYSTICK_BUTTON1 + i, false);
+    }
+    m_joystickHeld = 0;
+}
+
+// The key releases go to another widget from now on
+void QEmulatorScreen::focusOutEvent(QFocusEvent *event)
+{
+    releaseJoystick();
+    QWidget::focusOutEvent(event);
+}
+
 void QEmulatorScreen::keyPressEvent(QKeyEvent *event)
 {
     if (! g_okEmulatorRunning) return;
@@ -99,6 +141,15 @@ void QEmulatorScreen::keyPressEvent(QKeyEvent *event)
         bool lower = (g_pBoard->GetKeyboardRegister() & KEYB_LOWERREG) != 0;
         Emulator_KeyEvent(lower ? BK_KEY_UPPER : BK_KEY_LOWER, true);
         Emulator_KeyEvent(lower ? BK_KEY_UPPER : BK_KEY_LOWER, false);
+        event->accept();
+        return;
+    }
+
+    quint8 joystick = NumPadKeyToJoystick(event);
+    if (joystick != 0 && Settings_GetNumPadJoystick())
+    {
+        m_joystickHeld |= 1 << (joystick - BK_KEY_JOYSTICK_BUTTON1);
+        Emulator_KeyEvent(joystick, true);
         event->accept();
         return;
     }
@@ -125,6 +176,19 @@ bool QEmulatorScreen::focusNextPrevChild(bool next)
 
 void QEmulatorScreen::keyReleaseEvent(QKeyEvent *event)
 {
+    quint8 joystick = NumPadKeyToJoystick(event);
+    quint8 joystickBit = (joystick != 0) ? 1 << (joystick - BK_KEY_JOYSTICK_BUTTON1) : 0;
+    if (m_joystickHeld & joystickBit)
+    {
+        if (!event->isAutoRepeat())  // Auto-repeat sends releases too, the key is still down
+        {
+            m_joystickHeld &= ~joystickBit;
+            Emulator_KeyEvent(joystick, false);
+        }
+        event->accept();
+        return;
+    }
+
     BkKey bkkey = TranslateQtKeyToBkKey(event->key());
     if (bkkey.scan == 0) return;
 

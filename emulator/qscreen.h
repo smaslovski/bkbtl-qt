@@ -29,16 +29,21 @@ public:
         Shift shift;  // ShiftHost: the host Shift is НР; ShiftAdd, ShiftNone: the typed character needs НР, or not
     };
 
+    // Release the joystick keys that are held down now
+    void releaseJoystick();
+
 protected:
     void createDisplay();
     void paintEvent(QPaintEvent *event);
     void keyPressEvent(QKeyEvent *event);
     void keyReleaseEvent(QKeyEvent *event);
+    void focusOutEvent(QFocusEvent *event) override;
     bool focusNextPrevChild(bool next) override;
 
 private:
     QImage* m_image;
     int m_mode;
+    quint8 m_joystickHeld;  // Joystick keys held down, bit N is the scan code BK_KEY_JOYSTICK_BUTTON1 + N
 
 private:
     BkKey TranslateQtKeyToBkKey(int qtkey);

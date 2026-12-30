@@ -83,6 +83,7 @@ public slots:
     void soundCovox();
     void soundCovoxStereo();
     void soundAY();
+    void numPadJoystick();
     void scriptRun();
     void consolePrint(const QString&);
 

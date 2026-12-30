@@ -77,6 +77,16 @@ bool Settings_GetSoundAY()
     return value.toBool();
 }
 
+void Settings_SetNumPadJoystick(bool flag)
+{
+    Global_getSettings()->setValue("NumPadJoystick", flag);
+}
+bool Settings_GetNumPadJoystick()
+{
+    QVariant value = Global_getSettings()->value("NumPadJoystick", false);
+    return value.toBool();
+}
+
 void Settings_SetVM1G(bool flag)
 {
     Global_getSettings()->setValue("VM1G", flag);
