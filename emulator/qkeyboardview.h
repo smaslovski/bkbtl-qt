@@ -21,10 +21,11 @@ private:
     int m_nImageTop;
     int m_nImageLeft;
     unsigned char m_nKeyPressedScan;
-    unsigned char m_nKeyPressedCode;
+    quint8 m_nModifiers;  // Latched modifiers, BK_KEYMOD_*: a click on НР, СУ or АР2 holds it for the next key
 
 private:
     unsigned char getKeyByPoint(int x, int y);
+    static quint8 modifierOfKey(unsigned short scan);
     void showKeyboardMapping(QPainter& painter);
 };
 

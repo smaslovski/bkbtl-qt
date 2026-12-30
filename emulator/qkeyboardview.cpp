@@ -56,7 +56,7 @@ const unsigned short m_arrKeyboardKeys[] =
     479, 73,  34, 34,    0137, // Ъ }
     514, 73,  34, 34,    0023, // ВС
 
-    12, 109, 50, 34,    0000, // СУ
+    12, 109, 50, 34,    BK_KEY_SU, // СУ
     64, 109, 34, 34,    0106, // Ф F
     99, 109, 35, 34,    0131, // Ы Y
     135, 109, 34, 34,    0127, // В W
@@ -68,7 +68,7 @@ const unsigned short m_arrKeyboardKeys[] =
     346, 109, 34, 34,    0104, // Д D
     381, 109, 34, 34,    0126, // Ж V
     416, 109, 34, 34,    0134, // Э Backslash
-    452, 109, 34, 34,    0076, // . >
+    452, 109, 34, 34,    0056, // . >
     488, 109, 50, 34,    0012, // ENTER
 
     12, 144, 34, 34,    BK_KEY_LOWER, // СТР
@@ -82,7 +82,7 @@ const unsigned short m_arrKeyboardKeys[] =
     293, 144, 34, 34,    0130, // Ь X
     328, 144, 34, 34,    0102, // Б B
     363, 144, 35, 34,    0100, // Ю @
-    399, 144, 34, 34,    0074, // , <
+    399, 144, 34, 34,    0054, // , <
 
     12, 179, 50, 34,    0016, // RUS
     64, 179, 35, 34,    BK_KEY_AR2, // AR2
@@ -99,7 +99,8 @@ const int m_nKeyboardKeysCount = sizeof(m_arrKeyboardKeys) / sizeof(unsigned sho
 QKeyboardView::QKeyboardView(QWidget *parent) :
     QWidget(parent)
 {
-    m_nKeyPressedScan = m_nKeyPressedCode = 0;
+    m_nKeyPressedScan = 0;
+    m_nModifiers = 0;
 
     setMinimumSize(551 + 8, 216 + 8);
     setMaximumHeight(usefulMaximumSize().height());
@@ -130,13 +131,23 @@ void QKeyboardView::paintEvent(QPaintEvent *)
         painter.fillRect(0, m_nImageTop + cyBitmap, this->width(), m_nImageTop + 1, QColor(115, 115, 115));
     }
 
-    if (m_nKeyPressedScan != 0)
+    // The pressed key and the latched modifiers are shown inverted
+    auto isKeyDown = [this](unsigned short scan)
+    {
+        if (scan == 0)
+            return false;
+        if (scan == m_nKeyPressedScan)
+            return true;
+        quint8 modifier = modifierOfKey(scan);
+        return modifier != 0 && (m_nModifiers & modifier) != 0;
+    };
+    if (m_nKeyPressedScan != 0 || m_nModifiers != 0)
     {
         QImage imageKeyboard2(":/images/keyboard.png");
         imageKeyboard2.invertPixels();
 
         for (int i = 0; i < m_nKeyboardKeysCount; i++)
-            if (m_nKeyPressedScan == m_arrKeyboardKeys[i * 5 + 4])
+            if (isKeyDown(m_arrKeyboardKeys[i * 5 + 4]))
             {
                 int x = m_arrKeyboardKeys[i * 5];
                 int y = m_arrKeyboardKeys[i * 5 + 1];
@@ -173,37 +184,47 @@ void QKeyboardView::showKeyboardMapping(QPainter& painter)
     }
 }
 
+// BK_KEYMOD_* of a modifier key, 0 for other keys
+quint8 QKeyboardView::modifierOfKey(unsigned short scan)
+{
+    switch (scan)
+    {
+    case BK_KEY_BACKSHIFT: return BK_KEYMOD_SHIFT;  // НР
+    case BK_KEY_SU:        return BK_KEYMOD_SU;
+    case BK_KEY_AR2:       return BK_KEYMOD_AR2;
+    }
+    return 0;
+}
+
 void QKeyboardView::mousePressEvent(QMouseEvent *event)
 {
     unsigned char keyscan = getKeyByPoint(event->x(), event->y());
     if (keyscan == 0) return;
 
-    grabMouse();
+    // A mouse cannot hold a modifier while clicking a key: a click latches it for the next key, a second click drops it
+    quint8 modifier = modifierOfKey(keyscan);
+    if (modifier != 0)
+    {
+        m_nModifiers ^= modifier;
+        repaint();
+        return;
+    }
 
+    // The latched modifiers and the held host ones: Shift is НР, Ctrl is АР2, Alt is СУ
     m_nKeyPressedScan = keyscan;
-
-    bool okShift = (event->modifiers() & Qt::ShiftModifier) != 0;
-    if (okShift && keyscan >= 0100 && keyscan <= 0137)
-        keyscan += 040;
-    else if (okShift && keyscan >= 0060 && keyscan <= 0077)
-        keyscan -= 020;
-
-    m_nKeyPressedCode = keyscan;
-
-    Emulator_KeyEvent(keyscan, true, event->modifiers() & Qt::ControlModifier);
+    Emulator_KeyEvent(keyscan, true, m_nModifiers | QtModifiersToBk(event->modifiers()));
 
     repaint();
 }
 
-void QKeyboardView::mouseReleaseEvent(QMouseEvent *event)
+void QKeyboardView::mouseReleaseEvent(QMouseEvent *)
 {
     if (m_nKeyPressedScan == 0) return;
 
-    releaseMouse();
+    Emulator_KeyEvent(m_nKeyPressedScan, false);
 
-    Emulator_KeyEvent(m_nKeyPressedCode, false, event->modifiers() & Qt::ControlModifier);
-
-    m_nKeyPressedScan = m_nKeyPressedCode = 0;
+    m_nKeyPressedScan = 0;
+    m_nModifiers = 0;  // The latched modifiers served this key
 
     repaint();
 }
