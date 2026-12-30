@@ -115,9 +115,9 @@ uchar QEmulator::readByte(uint16_t addr)
 
 void QEmulator::keyScan(uchar bkscan, int timeout)
 {
-    g_pBoard->KeyboardEvent(bkscan, true, false);
+    g_pBoard->KeyboardEvent(bkscan, true, 0);
     run(timeout);
-    g_pBoard->KeyboardEvent(bkscan, false, false);
+    g_pBoard->KeyboardEvent(bkscan, false, 0);
     run(3);
 }
 

@@ -82,6 +82,7 @@ enum BKConfiguration
 // BK special key codes
 
 #define BK_KEY_REPEAT       0201
+#define BK_KEY_SU           0272    // СУ: a modifier, only the virtual keyboard uses this code
 #define BK_KEY_LOWER        0273
 #define BK_KEY_UPPER        0274
 #define BK_KEY_BACKSHIFT    0275
@@ -97,6 +98,11 @@ enum BKConfiguration
 #define BK_KEY_JOYSTICK_DOWN    0265
 #define BK_KEY_JOYSTICK_LEFT    0266
 #define BK_KEY_JOYSTICK_UP      0267
+
+// Modifiers held with a key, for the KeyboardEvent method
+#define BK_KEYMOD_AR2           0x01    // АР2: the key interrupt goes to vector 0274 instead of 060
+#define BK_KEYMOD_SHIFT         0x02    // НР (ПР on BK-0010): digits and signs, bit 020 inverted: 1 !, ; +, - =; letters unchanged
+#define BK_KEYMOD_SU            0x04    // СУ: a letter key gives a control code 000-037
 
 // Состояния клавиатуры БК - возвращаются из метода GetKeyboardRegister
 #define KEYB_RUS                0x01
@@ -212,7 +218,7 @@ public:  // System control
 public:
     void        ExecuteCPU();  // Execute one CPU instruction
     bool        SystemFrame();  // Do one frame -- use for normal run
-    void        KeyboardEvent(uint8_t scancode, bool okPressed, bool okAr2);  // Key pressed or released
+    void        KeyboardEvent(uint8_t scancode, bool okPressed, uint8_t modifiers);  // Key pressed or released; modifiers: BK_KEYMOD_*
     uint16_t    GetKeyboardRegister() const;
     uint16_t    GetPrinterOutPort() const { return m_Port177714out; }
     void        SetPrinterInPort(uint8_t data);
@@ -298,6 +304,8 @@ private:
     uint32_t    m_dwTrace;  // Trace flags
     int         m_SoundPrevValue;  // Previous value of the sound signal
     int         m_SoundChanges;  // Sound signal 0 to 1 changes since the beginning of the frame
+    bool        m_okKeyboardLowerReg;  // Keyboard controller case latch: ЗАГЛ clears, СТР sets
+    bool        m_okKeyboardRus;       // Keyboard controller РУС/ЛАТ latch: in РУС the letter case is inverted
     int         m_SoundHighTicks;  // Frame ticks with the speaker bit set, since the last sound sample
     int         m_SoundTicks;      // Frame ticks since the last sound sample
 private:

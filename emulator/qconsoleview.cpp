@@ -418,19 +418,19 @@ void QConsoleView::cmdGotoMonitor(const ConsoleCommandParams &)
 {
     if ((g_nEmulatorConfiguration & BK_COPT_ROM_BASIC) != 0)
     {
-        Emulator_KeyEvent(0115, true, false);  // M
-        Emulator_KeyEvent(0115, false, false);
-        Emulator_KeyEvent(0117, true, false);  // O
-        Emulator_KeyEvent(0117, false, false);
+        Emulator_KeyEvent(0115, true);  // M
+        Emulator_KeyEvent(0115, false);
+        Emulator_KeyEvent(0117, true);  // O
+        Emulator_KeyEvent(0117, false);
     }
     else if ((g_nEmulatorConfiguration & BK_COPT_ROM_FOCAL) != 0)
     {
-        Emulator_KeyEvent(0120, true, false);  // P
-        Emulator_KeyEvent(0120, false, false);
-        Emulator_KeyEvent(0040, true, false);  // SPACE
-        Emulator_KeyEvent(0040, false, false);
-        Emulator_KeyEvent(0115, true, false);  // M
-        Emulator_KeyEvent(0115, false, false);
+        Emulator_KeyEvent(0120, true);  // P
+        Emulator_KeyEvent(0120, false);
+        Emulator_KeyEvent(0040, true);  // SPACE
+        Emulator_KeyEvent(0040, false);
+        Emulator_KeyEvent(0115, true);  // M
+        Emulator_KeyEvent(0115, false);
     }
 
     Global_focusScreen();  // Move focus to the screen

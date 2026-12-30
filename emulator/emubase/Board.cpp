@@ -32,6 +32,8 @@ CMotherboard::CMotherboard() :
     m_nSoundAYReg = 0;
     m_SoundChanges = 0;
     m_SoundHighTicks = m_SoundTicks = 0;
+    m_okKeyboardLowerReg = false;
+    m_okKeyboardRus = false;
     m_CPUbps = nullptr;
 
     // Allocate memory for RAM and ROM
@@ -130,6 +132,8 @@ void CMotherboard::Reset()
     m_Port177716 = ((m_Configuration & BK_COPT_BK0011) ? 0140000 : 0100000) | 0300;
     m_Port177716mem = 0000002;
     m_Port177716tap = 0200;
+    m_okKeyboardLowerReg = false;  // ЗАГЛ
+    m_okKeyboardRus = false;  // ЛАТ
 
     m_timer = 0177777;
     m_timerdivider = 0;
@@ -514,7 +518,7 @@ bool CMotherboard::SystemFrame()
 }
 
 // Key pressed or released
-void CMotherboard::KeyboardEvent(uint8_t scancode, bool okPressed, bool okAr2)
+void CMotherboard::KeyboardEvent(uint8_t scancode, bool okPressed, uint8_t modifiers)
 {
     if ((scancode & 0370) == 0260)  // События от джойстика
     {
@@ -548,6 +552,16 @@ void CMotherboard::KeyboardEvent(uint8_t scancode, bool okPressed, bool okAr2)
         return;
     }
 
+    // The keyboard controller handles these keys itself, the CPU gets no code
+    if (scancode == BK_KEY_LOWER || scancode == BK_KEY_UPPER)  // СТР, ЗАГЛ: set the case latch
+    {
+        if (okPressed)
+            m_okKeyboardLowerReg = (scancode == BK_KEY_LOWER);
+        return;
+    }
+    if (scancode == BK_KEY_BACKSHIFT || scancode == BK_KEY_AR2 || scancode == BK_KEY_SU)
+        return;  // Modifiers: they come with the key, in modifiers
+
     if (!okPressed)  // Key released
     {
         m_Port177716 |= 0100;  // Reset "Key pressed" flag in system register
@@ -557,6 +571,21 @@ void CMotherboard::KeyboardEvent(uint8_t scancode, bool okPressed, bool okAr2)
 
     m_Port177716 &= ~0100;  // Set "Key pressed" flag in system register
     m_Port177716 |= 4;  // Set "ready" flag
+
+    // The code the keyboard controller makes of the key and the modifiers
+    if (scancode == 0016 || scancode == 0017)  // РУС, ЛАТ: the controller follows them, the code goes on to the program
+        m_okKeyboardRus = (scancode == 0016);
+    if (scancode >= 0100 && scancode <= 0137)  // Letters and @ [ \ ] ^ _: the case latch only, НР does not change them
+    {
+        // Latin capitals are 0100-0137, Russian capitals 0140-0177 (the driver makes 0340-0377 of them)
+        if (m_okKeyboardLowerReg != m_okKeyboardRus)
+            scancode += 040;
+    }
+    else if ((modifiers & BK_KEYMOD_SHIFT) && scancode >= 041 && scancode <= 077)  // Digits and signs: 1 !, ; +, - =, / ?
+        scancode ^= 020;
+    if ((modifiers & BK_KEYMOD_SU) && scancode >= 0100 && scancode <= 0177)  // СУ: control codes
+        scancode &= 037;
+    bool okAr2 = (modifiers & BK_KEYMOD_AR2) != 0;
 
     if ((m_Port177660 & 0200) == 0)
     {
@@ -1274,6 +1303,8 @@ uint16_t CMotherboard::GetKeyboardRegister() const
 
     uint16_t mem000042 = GetRAMWord(000042);
     res |= (mem000042 & 0100000) == 0 ? KEYB_LAT : KEYB_RUS;
+    if (m_okKeyboardLowerReg)
+        res |= KEYB_LOWERREG;
 
     return res;
 }

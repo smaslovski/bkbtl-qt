@@ -1223,11 +1223,11 @@ void CALLBACK Emulator_PrepareScreenColor1536x1024(const quint8* pVideoBuffer, i
 }
 
 
-void Emulator_KeyEvent(quint8 keyscan, bool pressed, bool ctrl)
+void Emulator_KeyEvent(quint8 keyscan, bool pressed, quint8 modifiers)
 {
     if (m_EmulatorKeyQueueCount == KEYEVENT_QUEUE_SIZE) return;  // Full queue
 
-    quint16 keyflags = (pressed ? 128 : 0) | (ctrl ? 64 : 0);
+    quint16 keyflags = (pressed ? 0200 : 0) | (modifiers & 0177);
     quint16 keyevent = ((quint16)keyscan) | (keyflags << 8);
 
     m_EmulatorKeyQueue[m_EmulatorKeyQueueTop] = keyevent;
@@ -1235,6 +1235,19 @@ void Emulator_KeyEvent(quint8 keyscan, bool pressed, bool ctrl)
     if (m_EmulatorKeyQueueTop >= KEYEVENT_QUEUE_SIZE)
         m_EmulatorKeyQueueTop = 0;
     m_EmulatorKeyQueueCount++;
+}
+
+// Shift is НР, Ctrl is АР2, Alt is СУ
+quint8 QtModifiersToBk(Qt::KeyboardModifiers modifiers)
+{
+    quint8 result = 0;
+    if (modifiers & Qt::ShiftModifier)
+        result |= BK_KEYMOD_SHIFT;
+    if (modifiers & Qt::ControlModifier)
+        result |= BK_KEYMOD_AR2;
+    if (modifiers & Qt::AltModifier)
+        result |= BK_KEYMOD_SU;
+    return result;
 }
 
 quint16 Emulator_GetKeyEventFromQueue()
@@ -1257,9 +1270,9 @@ void Emulator_ProcessKeyEvent()
     if (keyevent != 0)
     {
         bool pressed = ((keyevent & 0x8000) != 0);
-        bool ctrl = ((keyevent & 0x4000) != 0);
+        quint8 modifiers = (quint8)((keyevent >> 8) & 0177);
         quint8 bkscan = (quint8)(keyevent & 0xff);
-        g_pBoard->KeyboardEvent(bkscan, pressed, ctrl);
+        g_pBoard->KeyboardEvent(bkscan, pressed, modifiers);
     }
 }
 

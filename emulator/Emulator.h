@@ -65,7 +65,8 @@ const InstructionRecord& Emulator_GetHistoryRecord(int index);  // index 0 = mos
 void Emulator_ClearHistory();
 LPCTSTR Emulator_GetInterruptName(quint16 vector);  // Short name of the interrupt vector
 
-void Emulator_KeyEvent(quint8 keyPressed, bool pressed, bool ctrl);
+void Emulator_KeyEvent(quint8 keyscan, bool pressed, quint8 modifiers = 0);  // modifiers: BK_KEYMOD_*
+quint8 QtModifiersToBk(Qt::KeyboardModifiers modifiers);  // BK_KEYMOD_* of the host keyboard modifiers
 quint16 Emulator_GetKeyEventFromQueue();
 void Emulator_ProcessKeyEvent();
 
