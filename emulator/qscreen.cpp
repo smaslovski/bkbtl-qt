@@ -220,7 +220,7 @@ QEmulatorScreen::BkKey QEmulatorScreen::TranslateQtKeyToBkKey(int qtkey)
     case Qt::Key_Right:     return { 0031, BkKey::ShiftHost };
     case Qt::Key_Enter:     return { 0012, BkKey::ShiftHost };
     case Qt::Key_Return:    return { 0012, BkKey::ShiftHost };
-    case Qt::Key_Tab:       return { 0015, BkKey::ShiftHost };
+    case Qt::Key_Tab:       return { 0211, BkKey::ShiftHost };  // ТАБ; 015 is СУ/М, set a tab stop
     case Qt::Key_Space:     return { 0040, BkKey::ShiftHost };
     case Qt::Key_Backspace: return { 0030, BkKey::ShiftHost };
     case Qt::Key_Home:      return { 0023, BkKey::ShiftHost };  // ВС
