@@ -26,6 +26,7 @@
 #include "qmemoryview.h"
 #include "qteletypeview.h"
 #include "qtapeview.h"
+#include "faketape.h"
 #include "qscripting.h"
 #include "Emulator.h"
 
@@ -397,6 +398,11 @@ void MainWindow::updateWindowText()
         this->setWindowTitle(tr("BK Back to Life [stop]"));
 }
 
+bool MainWindow::isWavTapeInUse() const
+{
+    return !m_dockTape->isHidden() || m_tape->isTapeInserted();
+}
+
 void MainWindow::showUptime(int uptimeMillisec)
 {
     int seconds = (int) (uptimeMillisec % 60);
@@ -588,6 +594,9 @@ void MainWindow::viewTape()
 
 void MainWindow::emulatorFrame()
 {
+    if (FakeTape_IsBusy())
+        return;  // Called from the file dialog, which is open in the middle of a frame
+
     if (!g_okEmulatorRunning || !isActiveWindow())
     {
         m_frameElapsed.invalidate();  // Pause pacing; no catch-up burst on resume

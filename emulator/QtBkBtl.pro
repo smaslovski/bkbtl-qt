@@ -22,6 +22,7 @@ SOURCES += main.cpp \
     qmemoryview.cpp \
     qteletypeview.cpp \
     qtapeview.cpp \
+    faketape.cpp \
     qsoundout.cpp \
     qscripting.cpp \
     qdialogs.cpp \    
@@ -45,6 +46,7 @@ HEADERS += mainwindow.h \
     qmemoryview.h \
     qteletypeview.h \
     qtapeview.h \
+    faketape.h \
     qsoundout.h \
     qscripting.h \
     qdialogs.h

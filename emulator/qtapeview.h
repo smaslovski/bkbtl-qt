@@ -13,6 +13,8 @@ class QTapeView : public QWidget
 public:
     QTapeView(QWidget *parent = nullptr);
 
+    bool isTapeInserted() const { return m_okTapeInserted; }
+
     bool tapeReadCallback(unsigned int samples);
     void tapeWriteCallback(int value, unsigned int samples);
 

@@ -15,6 +15,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "main.h"
 #include "mainwindow.h"
 #include "Emulator.h"
+#include "faketape.h"
 #include "emubase/Emubase.h"
 #include "qsoundout.h"
 #include <QTime>
@@ -635,6 +636,8 @@ bool Emulator_SystemFrame()
 
     if (!g_pBoard->SystemFrame())  // Breakpoint hit
         return false;
+
+    FakeTape_Process();
 
     // Calculate frames per second
     m_nFrameCount++;

@@ -87,6 +87,15 @@ bool Settings_GetNumPadJoystick()
     return value.toBool();
 }
 
+void Settings_SetTapeFolder(const QString &sFolder)
+{
+    Global_getSettings()->setValue("TapeFolder", sFolder);
+}
+QString Settings_GetTapeFolder()
+{
+    return Global_getSettings()->value("TapeFolder").toString();
+}
+
 void Settings_SetVM1G(bool flag)
 {
     Global_getSettings()->setValue("VM1G", flag);

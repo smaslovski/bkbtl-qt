@@ -55,6 +55,8 @@ void Settings_SetSoundAY(bool flag);
 bool Settings_GetSoundAY();
 void Settings_SetNumPadJoystick(bool flag);  // The numeric keypad is the joystick on port 177714
 bool Settings_GetNumPadJoystick();
+void Settings_SetTapeFolder(const QString &sFolder);  // Where the .BIN files for the BK tape are
+QString Settings_GetTapeFolder();
 void Settings_SetVM1G(bool flag);  // Emulate K1801VM1G processor: MUL and timer interrupt
 bool Settings_GetVM1G();
 void Settings_SetDebugBreakpoint(int bpno, quint16 address);

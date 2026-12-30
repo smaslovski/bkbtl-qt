@@ -38,6 +38,8 @@ public:
     void restoreSettings(QSettings *);
     void printToTeletype(const QString&);
     void showUptime(int uptimeMillisec);
+    // The Tape window is open or has a WAV file, so the BK tape is not for .BIN files
+    bool isWavTapeInUse() const;
     void showFps(double framesPerSecond);
     bool isDebugMode();
     void focusScreen();
