@@ -2,8 +2,10 @@
 #include <QAudioFormat>
 
 // Delays, in sample frames (one frame is a left and a right sample)
-static const int BACKEND_BUFFER_FRAMES = SAMPLERATE * 60 / 1000;  // Audio backend buffer: 60 ms
-static const int RING_TARGET_FRAMES = SAMPLERATE * 60 / 1000;     // Cushion kept in the ring: 60 ms
+// Audio backend buffer: 100 ms. The Qt PulseAudio backend refills it from a timer, one 20 ms period at
+// a time, and now and then 40 ms apart: with 60 ms the stream ran dry and clicked, once a minute or so.
+static const int BACKEND_BUFFER_FRAMES = SAMPLERATE * 100 / 1000;
+static const int RING_TARGET_FRAMES = SAMPLERATE * 50 / 1000;     // Cushion kept in the ring: 50 ms
 static const int RING_BAND_FRAMES = SAMPLERATE * 10 / 1000;       // No drift correction within 10 ms of the target
 static const int RING_MAX_FRAMES = SAMPLERATE * 300 / 1000;       // More in the ring: drop the oldest down to the target
 static const int RING_SIZE = (RING_MAX_FRAMES + 1) * CHANNELS;
