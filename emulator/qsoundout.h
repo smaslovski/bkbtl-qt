@@ -38,6 +38,9 @@ private:
     int m_ringRead;          // Index of the oldest sample
     int m_ringCount;         // Samples in the ring
     qint16 m_lastLeft, m_lastRight;  // Repeated when the ring runs dry, the BK speaker keeps its level
+    bool m_buffering;        // Holding the last level until the ring has its cushion again
+    double m_fillAverage;    // Average ring fill, in frames, for the drift correction
+    int m_adjustCounter = 0; // Frames since the last dropped or repeated sample
 };
 
 #endif // QSOUNDOUT_H
