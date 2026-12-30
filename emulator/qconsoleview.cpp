@@ -320,6 +320,18 @@ void QConsoleView::cmdStepOver(const ConsoleCommandParams &)
     CProcessor* pProc = getCurrentProcessor();
 
     int instrLength = this->printDisassemble(pProc->GetPC(), true, false);
+
+    // Jumps and returns don't come back to the next instruction: use the Step Into logic
+    int addrtype;
+    quint16 instr = g_pBoard->GetWordView(pProc->GetPC(), true, &addrtype);
+    if ((instr & ~(quint16)077) == PI_JMP || (instr & ~(quint16)0377) == PI_BR ||
+        (instr & ~(quint16)7) == PI_RTS || instr == PI_RTI || instr == PI_RTT)
+    {
+        g_pBoard->DebugTicks();
+        Global_UpdateAllViews();
+        return;
+    }
+
     quint16 bpaddress = pProc->GetPC() + instrLength * 2;
 
     Emulator_SetTempCPUBreakpoint(bpaddress);
@@ -387,7 +399,23 @@ void QConsoleView::cmdSaveMemoryFragment(const ConsoleCommandParams & params)
     saveMemoryDump(params.paramOct1, params.paramOct2);
 }
 
-//void QConsoleView::cmdSetMemoryAtAddress(const ConsoleCommandParams & params)
+void QConsoleView::cmdSetMemoryAtAddress(const ConsoleCommandParams & params)
+{
+    quint16 address = params.paramOct1;
+    quint16 value = params.paramOct2;
+
+    int addrtype;
+    g_pBoard->GetWordView(address, false, &addrtype);
+    if ((addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM)
+    {
+        this->print(tr("  Can't change the value for this memory type.\r\n"));
+        return;
+    }
+
+    g_pBoard->SetWord(address, value);
+
+    Global_UpdateAllViews();
+}
 
 void QConsoleView::cmdPrintMemoryDumpAtAddress(const ConsoleCommandParams & params)
 {
@@ -536,8 +564,8 @@ static ConsoleCommands[] =
     { _T("D"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
     { _T("u%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSaveMemoryFragment },
     { _T("u"), ARGINFO_NONE, &QConsoleView::cmdSaveMemoryDump },
-    //    { _T("m%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
-    //    { _T("m%ho=%ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
+    { _T("m%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
+    { _T("m%ho=%ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
     { _T("m%ho"), ARGINFO_OCT, &QConsoleView::cmdPrintMemoryDumpAtAddress },
     { _T("mr%d"), ARGINFO_REG, &QConsoleView::cmdPrintMemoryDumpAtRegister },
     { _T("m"), ARGINFO_NONE, &QConsoleView::cmdPrintMemoryDumpAtPC },

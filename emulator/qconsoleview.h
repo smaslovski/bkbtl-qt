@@ -79,7 +79,7 @@ public:
     void cmdPrintDisassembleAtPC(const ConsoleCommandParams& params);
     void cmdSaveMemoryDump(const ConsoleCommandParams& params);
     void cmdSaveMemoryFragment(const ConsoleCommandParams& params);
-    //void cmdSetMemoryAtAddress(const ConsoleCommandParams& params);
+    void cmdSetMemoryAtAddress(const ConsoleCommandParams& params);
     void cmdPrintMemoryDumpAtAddress(const ConsoleCommandParams& params);
     void cmdPrintMemoryDumpAtRegister(const ConsoleCommandParams& params);
     void cmdPrintMemoryDumpAtPC(const ConsoleCommandParams& params);
