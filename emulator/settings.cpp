@@ -57,6 +57,26 @@ bool Settings_GetSound()
     return value.toBool();
 }
 
+void Settings_SetSoundCovox(int mode)
+{
+    Global_getSettings()->setValue("SoundCovox", mode);
+}
+int Settings_GetSoundCovox()
+{
+    int mode = Global_getSettings()->value("SoundCovox", COVOX_OFF).toInt();
+    return (mode == COVOX_MONO || mode == COVOX_STEREO) ? mode : COVOX_OFF;
+}
+
+void Settings_SetSoundAY(bool flag)
+{
+    Global_getSettings()->setValue("SoundAY", flag);
+}
+bool Settings_GetSoundAY()
+{
+    QVariant value = Global_getSettings()->value("SoundAY", false);
+    return value.toBool();
+}
+
 void Settings_SetVM1G(bool flag)
 {
     Global_getSettings()->setValue("VM1G", flag);

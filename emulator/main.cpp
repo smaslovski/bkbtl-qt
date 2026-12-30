@@ -34,6 +34,11 @@ const char CommandLineHelp[] =
     OPTIONSTR "noautostart " OPTIONSTR "autostartoff    Do not start emulation when the window opens\n"
     OPTIONSTR "sound " OPTIONSTR "soundon    Turn sound on\n"
     OPTIONSTR "nosound " OPTIONSTR "soundoff    Turn sound off\n"
+    OPTIONSTR "covox    COVOX on port 177714, mono: the low byte\n"
+    OPTIONSTR "covoxstereo    Stereo COVOX: the low byte left, the high byte right\n"
+    OPTIONSTR "nocovox " OPTIONSTR "covoxoff    Turn COVOX off\n"
+    OPTIONSTR "ay " OPTIONSTR "ayon    AY-3-8910 sound chip on port 177714\n"
+    OPTIONSTR "noay " OPTIONSTR "ayoff    Turn the AY-3-8910 off\n"
     OPTIONSTR "debug " OPTIONSTR "debugon " OPTIONSTR "debugger    Show the debugger when the window opens\n"
     OPTIONSTR "nodebug " OPTIONSTR "debugoff    Do not show the debugger when the window opens\n"
     OPTIONSTR "vm1g    Emulate the K1801VM1G processor (MUL instruction, timer interrupt)\n"
@@ -183,6 +188,26 @@ void ParseCommandLine(int argc, char *argv[])
             else if (option == "soundoff" || option == "nosound")
             {
                 Settings_SetSound(false);
+            }
+            else if (option == "covox")
+            {
+                Settings_SetSoundCovox(COVOX_MONO);
+            }
+            else if (option == "covoxstereo")
+            {
+                Settings_SetSoundCovox(COVOX_STEREO);
+            }
+            else if (option == "nocovox" || option == "covoxoff")
+            {
+                Settings_SetSoundCovox(COVOX_OFF);
+            }
+            else if (option == "ay" || option == "ayon")
+            {
+                Settings_SetSoundAY(true);
+            }
+            else if (option == "noay" || option == "ayoff")
+            {
+                Settings_SetSoundAY(false);
             }
             else if (option == "vm1g")
             {

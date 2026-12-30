@@ -70,6 +70,9 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionViewKeyboard, SIGNAL(triggered()), this, SLOT(viewKeyboard()));
     QObject::connect(ui->actionViewTape, SIGNAL(triggered()), this, SLOT(viewTape()));
     QObject::connect(ui->actionSoundEnabled, SIGNAL(triggered()), this, SLOT(soundEnabled()));
+    QObject::connect(ui->actionSoundCovox, SIGNAL(triggered()), this, SLOT(soundCovox()));
+    QObject::connect(ui->actionSoundCovoxStereo, SIGNAL(triggered()), this, SLOT(soundCovoxStereo()));
+    QObject::connect(ui->actionSoundAY, SIGNAL(triggered()), this, SLOT(soundAY()));
 
     QSignalMapper* mapScreenMode = new QSignalMapper(this);
     mapScreenMode->setMapping(ui->actionEmulatorScreen0, 0);
@@ -289,12 +292,17 @@ void MainWindow::restoreSettings(QSettings * settings)
     bool sound = Settings_GetSound();
     ui->actionSoundEnabled->setChecked(sound);
     Emulator_SetSound(sound);  // Not only the check mark: the emulator starts with the sound off
+    Emulator_SetCovox(Settings_GetSoundCovox());
+    Emulator_SetSoundAY(Settings_GetSoundAY());
 }
 
 void MainWindow::updateMenu()
 {
     ui->actionEmulatorRun->setChecked(g_okEmulatorRunning);
     ui->actionEmulatorAutostart->setChecked(Settings_GetAutostart());
+    ui->actionSoundCovox->setChecked(Settings_GetSoundCovox() == COVOX_MONO);
+    ui->actionSoundCovoxStereo->setChecked(Settings_GetSoundCovox() == COVOX_STEREO);
+    ui->actionSoundAY->setChecked(Settings_GetSoundAY());
 
     ui->actionViewKeyboard->setChecked(m_keyboard->isVisible());
     ui->actionViewTape->setChecked(m_dockTape->isVisible());
@@ -655,6 +663,31 @@ void MainWindow::soundEnabled()
     bool sound = ui->actionSoundEnabled->isChecked();
     Emulator_SetSound(sound);
     Settings_SetSound(sound);
+}
+
+// Covox and Covox Stereo: at most one of the two is checked
+void MainWindow::soundCovox()
+{
+    int mode = (Settings_GetSoundCovox() == COVOX_MONO) ? COVOX_OFF : COVOX_MONO;
+    Settings_SetSoundCovox(mode);
+    Emulator_SetCovox(mode);
+    updateMenu();
+}
+
+void MainWindow::soundCovoxStereo()
+{
+    int mode = (Settings_GetSoundCovox() == COVOX_STEREO) ? COVOX_OFF : COVOX_STEREO;
+    Settings_SetSoundCovox(mode);
+    Emulator_SetCovox(mode);
+    updateMenu();
+}
+
+void MainWindow::soundAY()
+{
+    bool ay = !Settings_GetSoundAY();
+    Settings_SetSoundAY(ay);
+    Emulator_SetSoundAY(ay);
+    updateMenu();
 }
 
 void MainWindow::emulatorColorScreen()

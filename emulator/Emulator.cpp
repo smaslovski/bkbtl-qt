@@ -36,6 +36,7 @@ quint16 m_EmulatorCPUBps[MAX_BREAKPOINTCOUNT + 1];
 quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
 
 static bool m_okEmulatorSound = false;
+static int m_nEmulatorCovox = COVOX_OFF;
 
 static long m_nFrameCount = 0;
 static QElapsedTimer m_emulatorTime;
@@ -1276,13 +1277,42 @@ void Emulator_ProcessKeyEvent()
     }
 }
 
+// COVOX: an R-2R DAC on the outputs of the parallel port, register 177714.
+// Mono: the low byte, on both channels. Stereo: the low byte on the left channel, the high byte on the right.
+// The beeper and AY level comes as 0 to 8160; a COVOX byte adds up to 32640, as in the Windows BKBTL,
+// so the sum is clipped to the 16-bit sample range.
+static unsigned short Emulator_MixCovox(unsigned short value, quint8 covox)
+{
+    int sum = value + (covox << 7);
+    return (unsigned short)(sum > 32767 ? 32767 : sum);
+}
+
 void CALLBACK Emulator_FeedDAC(unsigned short l, unsigned short r)
 {
-    if (g_sound)
+    if (g_sound == nullptr || !m_okEmulatorSound)
+        return;
+
+    if (m_nEmulatorCovox != COVOX_OFF)
     {
-        if (m_okEmulatorSound)
-            g_sound->FeedDAC(l, r);
+        quint16 port = g_pBoard->GetPrinterOutPort();
+        quint8 left = (quint8)(port & 0xff);
+        quint8 right = (m_nEmulatorCovox == COVOX_STEREO) ? (quint8)(port >> 8) : left;
+        l = Emulator_MixCovox(l, left);
+        r = Emulator_MixCovox(r, right);
     }
+
+    g_sound->FeedDAC(l, r);
+}
+
+void Emulator_SetCovox(int mode)
+{
+    m_nEmulatorCovox = mode;
+}
+
+void Emulator_SetSoundAY(bool enable)
+{
+    if (g_pBoard != nullptr)
+        g_pBoard->SetSoundAY(enable);
 }
 
 void Emulator_SetSound(bool enable)

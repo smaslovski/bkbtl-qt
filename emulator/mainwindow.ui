@@ -49,6 +49,9 @@
     <addaction name="actionEmulatorAutostart"/>
     <addaction name="separator"/>
     <addaction name="actionSoundEnabled"/>
+    <addaction name="actionSoundCovox"/>
+    <addaction name="actionSoundCovoxStereo"/>
+    <addaction name="actionSoundAY"/>
    </widget>
    <widget class="QMenu" name="menuDrives">
     <property name="enabled">
@@ -534,6 +537,30 @@
   <action name="actionFileScreenshotToClipboard">
    <property name="text">
     <string>Screenshot to Clipboard</string>
+   </property>
+  </action>
+  <action name="actionSoundCovox">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Covox</string>
+   </property>
+  </action>
+  <action name="actionSoundCovoxStereo">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Covox Stereo</string>
+   </property>
+  </action>
+  <action name="actionSoundAY">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>AY-3-8910</string>
    </property>
   </action>
   <action name="actionEmulatorAutostart">

@@ -10,6 +10,14 @@
 
 #define FRAMERATE 50  // Frames per second
 
+// COVOX modes
+enum
+{
+    COVOX_OFF = 0,
+    COVOX_MONO = 1,    // The low byte of port 177714 on both channels
+    COVOX_STEREO = 2,  // The low byte on the left channel, the high byte on the right
+};
+
 //////////////////////////////////////////////////////////////////////
 
 
@@ -41,6 +49,10 @@ void Settings_SetAutostart(bool flag);
 bool Settings_GetAutostart();
 void Settings_SetSound(bool flag);
 bool Settings_GetSound();
+void Settings_SetSoundCovox(int mode);  // COVOX_OFF, COVOX_MONO or COVOX_STEREO
+int  Settings_GetSoundCovox();
+void Settings_SetSoundAY(bool flag);
+bool Settings_GetSoundAY();
 void Settings_SetVM1G(bool flag);  // Emulate K1801VM1G processor: MUL and timer interrupt
 bool Settings_GetVM1G();
 void Settings_SetDebugBreakpoint(int bpno, quint16 address);

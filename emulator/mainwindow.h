@@ -80,6 +80,9 @@ public slots:
     void viewKeyboard();
     void viewTape();
     void soundEnabled();
+    void soundCovox();
+    void soundCovoxStereo();
+    void soundAY();
     void scriptRun();
     void consolePrint(const QString&);
 

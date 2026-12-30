@@ -24,6 +24,8 @@ extern quint16 g_wEmulatorPrevPpuPC;  // Previous PC value
 //////////////////////////////////////////////////////////////////////
 
 void Emulator_SetSound(bool enable);
+void Emulator_SetCovox(int mode);  // COVOX_OFF, COVOX_MONO or COVOX_STEREO
+void Emulator_SetSoundAY(bool enable);
 bool Emulator_Init();
 bool Emulator_InitConfiguration(BKConfiguration configuration);
 void Emulator_Done();
@@ -36,8 +38,6 @@ bool Emulator_IsBreakpoint();
 bool Emulator_IsBreakpoint(quint16 address);
 void Emulator_RemoveAllBreakpoints();
 
-//void Emulator_SetSound(bool soundOnOff);
-//void Emulator_SetCovox(bool covoxOnOff);
 void Emulator_Start();
 void Emulator_Stop();
 void Emulator_Reset();
