@@ -65,6 +65,7 @@ void CMotherboard::SetConfiguration(uint16_t conf)
     // Define memory map
     m_MemoryMap = 0xf0;  // By default, 000000-077777 is RAM, 100000-177777 is ROM
     m_MemoryMapOnOff = 0xff;  // By default, all 8K blocks are valid
+    m_Port177130mem = 0;
     if (m_Configuration & BK_COPT_FDD)  // FDD with 16KB extra memory
         m_MemoryMap = 0xf0 - 32 - 64;  // 16KB extra memory mapped to 120000-157777
     if ((m_Configuration & (BK_COPT_BK0010 | BK_COPT_ROM_FOCAL)) == (BK_COPT_BK0010 | BK_COPT_ROM_FOCAL))
@@ -120,6 +121,7 @@ void CMotherboard::Reset()
     m_pCPU->Stop();
 
     // Reset ports
+    m_Port177130mem = 0;  // Back to the extra RAM and the disk ROM
     m_Port177560 = m_Port177562 = 0;
     m_Port177564 = 0200;
     m_Port177566 = 0;
@@ -702,6 +704,12 @@ uint8_t CMotherboard::GetByte(uint16_t address)
 
 void CMotherboard::SetWord(uint16_t address, uint16_t word)
 {
+    if ((m_Configuration & BK_COPT_FDD) && (address & 0177774) == 0177130)
+    {
+        SetPortWord(address, word);  // Floppy registers are always writable, even with the BASIC ROM over them
+        return;
+    }
+
     uint16_t offset;
 
     int addrtype = TranslateAddress(address, false, &offset);
@@ -727,6 +735,12 @@ void CMotherboard::SetWord(uint16_t address, uint16_t word)
 
 void CMotherboard::SetByte(uint16_t address, uint8_t byte)
 {
+    if ((m_Configuration & BK_COPT_FDD) && (address & 0177774) == 0177130)
+    {
+        SetPortByte(address, byte);
+        return;
+    }
+
     uint16_t offset;
     int addrtype = TranslateAddress(address, false, &offset);
 
@@ -769,6 +783,17 @@ int CMotherboard::TranslateAddress(uint16_t address, bool /*okExec*/, uint16_t* 
     // При подключенном блоке дисковода, его ПЗУ занимает адреса 160000-167776, при этом адреса 170000-177776 остаются под порты.
     // Без подключенного дисковода, порты занимают адреса 177600-177776.
     uint16_t portStartAddr = (m_Configuration & BK_COPT_FDD) ? 0170000 : 0177600;
+
+    // БК-0010 с дисководом, как на контроллере А16 фирмы АльтПро: бит 3 регистра 177130 подключает ПЗУ BASIC
+    // на адреса 120000-177577 вместо дополнительного ОЗУ и ПЗУ дисковода, и отключает регистры 177130, 177132 по чтению.
+    // Запись в эти регистры работает всегда, см. SetWord() и SetByte().
+    if (m_Port177130mem != 0 && address >= 0120000 && address < 0177600)
+    {
+        // BASIC 1-2 are in the ROM banks 1-2, BASIC 3 is in the bank 4 because the disk ROM occupies the bank 3
+        *pOffset = (address < 0160000) ? address - 0100000 : (address & 017777) + 0100000;
+        return ADDRTYPE_ROM;
+    }
+
     if (address >= portStartAddr)  // Port
     {
         *pOffset = address;
@@ -1172,23 +1197,8 @@ void CMotherboard::SetPortWord(uint16_t address, uint16_t word)
         {
             if ((m_Configuration & BK_COPT_BK0011) == 0)
             {
-                // Выбирать по адресам 120000-157777 в соответствии с битами 2-3 либо ПЗУ BASIC либо дополнительное ОЗУ
-                switch (word & 0x0c)
-                {
-                case 0x0c:
-                    m_MemoryMap |= (32 | 64);  // 16KB BASIC ROM memory mapped to 120000-157777
-                    m_MemoryMapOnOff |= (32 | 64);
-                    break;
-                case 0x08:
-                    m_MemoryMap &= ~(32 | 64);
-                    m_MemoryMapOnOff &= ~(32 | 64);  // Nothing mapped to 120000-157777
-                    break;
-                default:
-                    m_MemoryMap &= ~(32 | 64);  // 16KB extra memory mapped to 120000-157777
-                    m_MemoryMapOnOff |= (32 | 64);
-                    break;
-                }
-                word &= ~(0x0c);
+                m_Port177130mem = word & 010;  // Бит 3 управляет памятью, см. TranslateAddress()
+                word &= ~010;  // Четвёртого дисковода на А16 нет
             }
 //            DebugLogFormat(_T("Floppy COMMAND %06o\t\tCPU %06o\r\n"), word, m_pCPU->GetInstructionPC());
 
@@ -1239,7 +1249,8 @@ void CMotherboard::SaveToImage(uint8_t* pImage)
     *pwImage++ = m_Port177716mem;
     *pwImage++ = m_Port177716tap;
     *pwImage++ = m_nKbdIrqPending;
-    pwImage += 2;  // RESERVED
+    *pwImage++ = m_Port177130mem;
+    pwImage += 1;  // RESERVED
     *pwImage++ = m_timer;
     *pwImage++ = m_timerreload;
     *pwImage++ = m_timerflags;
@@ -1276,7 +1287,8 @@ void CMotherboard::LoadFromImage(const uint8_t* pImage)
     m_Port177716mem = *pwImage++;
     m_Port177716tap = *pwImage++;
     m_nKbdIrqPending = *pwImage++;
-    pwImage += 2;  // RESERVED
+    m_Port177130mem = *pwImage++ & 010;
+    pwImage += 1;  // RESERVED
     m_timer = *pwImage++;
     m_timerreload = *pwImage++;
     m_timerflags = *pwImage++;

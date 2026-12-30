@@ -274,6 +274,7 @@ public:  // Saving/loading emulator status
     void        SaveToImage(uint8_t* pImage);
     void        LoadFromImage(const uint8_t* pImage);
 private:  // Ports: implementation
+    uint16_t    m_Port177130mem;    // Floppy control register, bit 3: BASIC ROM is on, BK-0010 with FDD only
     uint16_t    m_Port177560;       // Serial port input state register
     uint16_t    m_Port177562;       // Serial port input data register
     uint16_t    m_Port177564;       // Serial port output state register

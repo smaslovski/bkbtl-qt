@@ -279,7 +279,8 @@ bool Emulator_InitConfiguration(BKConfiguration configuration)
         g_pBoard->LoadROM(0, buffer);
     }
 
-    if (configuration & BK_COPT_ROM_BASIC)
+    // BK-0010 BASIC ROMs; with the floppy controller, port 177130 maps them instead of the extra RAM and the disk ROM
+    if ((configuration & BK_COPT_BK0011) == 0 && (configuration & (BK_COPT_ROM_BASIC | BK_COPT_FDD)) != 0)
     {
         // Load BASIC ROM 1 file
         if (!Emulator_LoadRomFile(FILENAME_BKROM_BASIC10_1, buffer, 0, 8192))
@@ -301,7 +302,7 @@ bool Emulator_InitConfiguration(BKConfiguration configuration)
             AlertWarning(QT_TRANSLATE_NOOP("Emulator", "Failed to load BASIC ROM 3 file."));
             return false;
         }
-        g_pBoard->LoadROM(3, buffer);
+        g_pBoard->LoadROM((configuration & BK_COPT_FDD) ? 4 : 3, buffer);  // The disk ROM occupies the bank 3
     }
     else if (configuration & BK_COPT_ROM_FOCAL)
     {
