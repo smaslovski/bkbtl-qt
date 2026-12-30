@@ -2,9 +2,11 @@
 #include <QAudioFormat>
 
 // Delays, in sample frames (one frame is a left and a right sample)
-// Audio backend buffer: 100 ms. The Qt PulseAudio backend refills it from a timer, one 20 ms period at
-// a time, and now and then 40 ms apart: with 60 ms the stream ran dry and clicked, once a minute or so.
-static const int BACKEND_BUFFER_FRAMES = SAMPLERATE * 100 / 1000;
+// Audio backend buffer: 50 ms, in the low-latency category (see below). The Qt PulseAudio backend
+// refills it from a timer, one period at a time. With the default 20 ms periods the refills now and then
+// came 40 ms apart, and a 60 ms buffer ran dry and clicked once a minute or so; 100 ms was safe, but
+// the beeper came late when typing. With 10 ms periods the refills are at most 30 ms apart.
+static const int BACKEND_BUFFER_FRAMES = SAMPLERATE * 50 / 1000;
 static const int RING_TARGET_FRAMES = SAMPLERATE * 50 / 1000;     // Cushion kept in the ring: 50 ms
 static const int RING_BAND_FRAMES = SAMPLERATE * 10 / 1000;       // No drift correction within 10 ms of the target
 static const int RING_MAX_FRAMES = SAMPLERATE * 300 / 1000;       // More in the ring: drop the oldest down to the target
@@ -37,6 +39,7 @@ QSoundOut::QSoundOut()
     QMetaObject::invokeMethod(this, [this, fmt]
     {
         m_audio = new QAudioOutput(fmt, this);
+        m_audio->setCategory("game");  // Qt PulseAudio backend: low-latency mode, 10 ms periods instead of 20 ms
         m_audio->setBufferSize(BACKEND_BUFFER_FRAMES * CHANNELS * (SAMPLESIZE / 8));
         m_audio->start(this);
     }, Qt::BlockingQueuedConnection);
