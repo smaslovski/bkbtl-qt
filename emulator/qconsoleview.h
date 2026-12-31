@@ -23,6 +23,10 @@ enum ConsoleMode
 {
     CONSOLE_MODE_COMMAND,   // Normal mode: console commands
     CONSOLE_MODE_ASSEMBLE,  // Edit the instructions one by one
+    CONSOLE_MODE_OCT_WORDS, // Enter octal words to the memory
+    CONSOLE_MODE_OCT_BYTES,
+    CONSOLE_MODE_HEX_WORDS,
+    CONSOLE_MODE_HEX_BYTES,
 };
 
 class QConsoleView : public QWidget
@@ -65,6 +69,7 @@ private:
     ConsoleMode m_mode;
     QString m_modeText;     // The text put to the input line by the current mode, to see if the user changed it
     quint16 m_asmAddress;   // Assemble mode: address of the instruction being edited
+    int m_dataAddress;      // Octal and hex input modes: current address, common for them; -1 = not set yet
 
     void setMode(ConsoleMode mode);
     void showModeLine();
@@ -74,7 +79,9 @@ private:
     void historyUp();
     void historyDown();
 
-    bool setMemoryWords(quint16 address, const quint16* words, int count);
+    bool setMemory(quint16 address, const quint16* values, int count, bool okBytes);
+    QString dataAddressText(quint16 address);
+    QString memoryValueText(quint16 address);
     void printConsolePrompt();
     int printDisassemble(quint16 address, bool okOneInstr, bool okShort);
     void printRegister(const char * strName, quint16 value);
@@ -93,6 +100,9 @@ public:
     QString promptAssemble();
     QString inputTextAssemble();
     void execAssemble(const QString &text);
+    QString promptData();
+    QString inputTextData();
+    void execData(const QString &text);
 
     void cmdShowHelp(const ConsoleCommandParams& params);
     void cmdClearConsoleLog(const ConsoleCommandParams& params);
@@ -107,6 +117,8 @@ public:
     void cmdPrintDisassembleAtPC(const ConsoleCommandParams& params);
     void cmdAssembleAtAddress(const ConsoleCommandParams& params);
     void cmdAssembleAtPC(const ConsoleCommandParams& params);
+    void cmdEnterData(const ConsoleCommandParams& params);
+    void cmdEnterDataAtAddress(const ConsoleCommandParams& params);
     void cmdSaveMemoryDump(const ConsoleCommandParams& params);
     void cmdSaveMemoryFragment(const ConsoleCommandParams& params);
     void cmdSetMemoryAtAddress(const ConsoleCommandParams& params);

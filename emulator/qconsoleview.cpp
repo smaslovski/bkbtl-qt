@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "qconsoleview.h"
 #include <QFile>
+#include <QRegExp>
+#include <QVector>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -27,6 +29,10 @@ static const ConsoleModes[] =  // Indexed by ConsoleMode
 {
     { &QConsoleView::promptCommand, &QConsoleView::inputTextCommand, &QConsoleView::execCommand },
     { &QConsoleView::promptAssemble, &QConsoleView::inputTextAssemble, &QConsoleView::execAssemble },
+    { &QConsoleView::promptData, &QConsoleView::inputTextData, &QConsoleView::execData },  // Octal words
+    { &QConsoleView::promptData, &QConsoleView::inputTextData, &QConsoleView::execData },  // Octal bytes
+    { &QConsoleView::promptData, &QConsoleView::inputTextData, &QConsoleView::execData },  // Hex words
+    { &QConsoleView::promptData, &QConsoleView::inputTextData, &QConsoleView::execData },  // Hex bytes
 };
 
 QString QConsoleView::MESSAGE_UNKNOWN_COMMAND;
@@ -63,12 +69,13 @@ QConsoleView::QConsoleView()
 
     m_mode = CONSOLE_MODE_COMMAND;
     m_asmAddress = 0;
+    m_dataAddress = -1;
     m_historyPos = -1;
     m_edit->installEventFilter(this);  // For Up/Down keys: command history
     QObject::connect(m_edit, SIGNAL(returnPressed()), this, SLOT(execInputLine()));
     QObject::connect(m_edit, SIGNAL(textEdited(QString)), this, SLOT(commandEdited()));
 
-    this->print(tr("Use the 'h' command to show help.\r\n\r\n"));
+    this->print(tr("Use the '?' command to show help.\r\n\r\n"));
 }
 
 QConsoleView::~QConsoleView()
@@ -277,32 +284,37 @@ int QConsoleView::printDisassemble(quint16 address, bool okOneInstr, bool okShor
 void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
 {
     this->print(tr("Console command list:\r\n"
-            "  c          Clear console log\r\n"
-            "  d          Disassemble from PC; use D for short format\r\n"
-            "  dXXXXXX    Disassemble from address XXXXXX\r\n"
+            "  ?          Show this help\r\n"
             "  a          Assemble from PC\r\n"
             "  aXXXXXX    Assemble from address XXXXXX; edit the instruction and press Enter,\r\n"
             "             Enter without changes goes to the next instruction,\r\n"
             "             Esc or an empty line to exit\r\n"
+            "  b          List the breakpoints\r\n"
+            "  bXXXXXX    Set breakpoint at address XXXXXX\r\n"
+            "  bc         Remove all breakpoints\r\n"
+            "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
+            "  c          Clear console log\r\n"
+            "  d          Disassemble from PC; use D for short format\r\n"
+            "  dXXXXXX    Disassemble from address XXXXXX\r\n"
             "  g          Go; free run\r\n"
             "  gXXXXXX    Go; run the processor until a breakpoint at address XXXXXX\r\n"
+            "  h          Enter hex words to the memory from where the last input ended; hb for bytes\r\n"
+            "  hXXXX      Enter hex words from hex address XXXX; hbXXXX for bytes.\r\n"
+            "             If the address of words starts with b, put a space or 0 before it: h b100\r\n"
+            "             Values are separated by spaces or commas, Esc or an empty line to exit\r\n"
             "  m          Memory dump at current address\r\n"
             "  mXXXXXX    Memory dump at address XXXXXX\r\n"
-            "  mrN        Memory dump at the address in register N; N=0..7\r\n"
             "  mXXXXXX YYYYYY  Set memory value at address XXXXXX\r\n"
+            "  mo         Type MO<Enter> (BASIC) or P M<Enter> (FOCAL) to exit to Monitor\r\n"
+            "  mrN        Memory dump at the address in register N; N=0..7\r\n"
+            "  o          Enter octal words to the memory from where the last input ended; ob for bytes\r\n"
+            "  oXXXXXX    Enter octal words from address XXXXXX; obXXXXXX for bytes.\r\n"
+            "             Values are separated by spaces or commas, Esc or an empty line to exit\r\n"
             "  r          Show register values\r\n"
             "  rN         Show the value of register N; N=0..7,ps\r\n"
             "  rN XXXXXX  Set register N to value XXXXXX; N=0..7,ps\r\n"
             "  s          Step Into; execute one instruction\r\n"
             "  so         Step Over; run and stop after the current instruction\r\n"
-            "  b          List the breakpoints\r\n"
-            "  bXXXXXX    Set breakpoint at address XXXXXX\r\n"
-            "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
-            "  bc         Remove all breakpoints\r\n"
-            "  w          List the watches\r\n"
-            "  wXXXXXX    Set watch at address XXXXXX\r\n"
-            "  wcXXXXXX   Remove watch at address XXXXXX\r\n"
-            "  wc         Remove all watches\r\n"
 #if !defined(PRODUCT)
             "  t          Trace on/off to trace.log file\r\n"
             "  tXXXXXX    Set the trace flags: 1=ROM, 2=RAM instructions, 4=interrupts, 100=floppy\r\n"
@@ -310,7 +322,10 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
 #endif
             "  u          Save a memory dump to file memdump.bin\r\n"
             "  uXXXXXX YYYYYY  Save a memory fragment to file memdump.bin\r\n"
-            "  mo         Type MO<Enter> (BASIC) or P M<Enter> (FOCAL) to exit to Monitor\r\n"
+            "  w          List the watches\r\n"
+            "  wXXXXXX    Set watch at address XXXXXX\r\n"
+            "  wc         Remove all watches\r\n"
+            "  wcXXXXXX   Remove watch at address XXXXXX\r\n"
                   ));
 }
 
@@ -498,12 +513,136 @@ void QConsoleView::execAssemble(const QString &text)
             this->print(message);
             return;
         }
-        if (!setMemoryWords(m_asmAddress, words, count))
+        if (!setMemory(m_asmAddress, words, count, false))
             return;
     }
 
     int length = printDisassemble(m_asmAddress, true, false);
     m_asmAddress += length * 2;
+    showModeLine();
+
+    Global_UpdateAllViews();
+}
+
+static bool isByteMode(ConsoleMode mode)
+{
+    return mode == CONSOLE_MODE_OCT_BYTES || mode == CONSOLE_MODE_HEX_BYTES;
+}
+static bool isHexMode(ConsoleMode mode)
+{
+    return mode == CONSOLE_MODE_HEX_WORDS || mode == CONSOLE_MODE_HEX_BYTES;
+}
+
+// o, ob, h, hb: enter values from the current address of these modes; for the first time it is PC
+void QConsoleView::cmdEnterData(const ConsoleCommandParams & params)
+{
+    bool okHex = params.commandText.startsWith('h');
+    bool okBytes = params.commandText.mid(1, 1) == "b";
+
+    if (m_dataAddress < 0)
+        m_dataAddress = getCurrentProcessor()->GetPC();
+    if (!okBytes)
+        m_dataAddress &= ~1;  // Words are at even addresses
+
+    if (okHex)
+        setMode(okBytes ? CONSOLE_MODE_HEX_BYTES : CONSOLE_MODE_HEX_WORDS);
+    else
+        setMode(okBytes ? CONSOLE_MODE_OCT_BYTES : CONSOLE_MODE_OCT_WORDS);
+}
+
+void QConsoleView::cmdEnterDataAtAddress(const ConsoleCommandParams & params)
+{
+    // The address is octal for o, ob and hex for h, hb. sscanf() ignores the rest of the line and the overflow,
+    // so check the whole command. hb is always the bytes command: for words at B100 there is h 0B100 or h B100
+    if (!QRegExp("(ob?\\s*0*1?[0-7]{1,5}|(hb|h(?!b))\\s*0*[0-9A-Fa-f]{1,4})\\s*").exactMatch(params.commandText))
+    {
+        this->print(MESSAGE_WRONG_VALUE);
+        return;
+    }
+
+    m_dataAddress = params.paramOct1;
+    cmdEnterData(params);
+}
+
+// Address in the format of the current input mode
+QString QConsoleView::dataAddressText(quint16 address)
+{
+    return QString::asprintf(isHexMode(m_mode) ? "%04X" : "%06o", address);
+}
+
+// Memory value in the format of the current input mode
+QString QConsoleView::memoryValueText(quint16 address)
+{
+    int addrtype;
+    quint16 value = g_pBoard->GetWordView(address & ~1, false, &addrtype);
+    if (isByteMode(m_mode))
+    {
+        value = (address & 1) ? (value >> 8) : (value & 0xff);
+        return QString::asprintf(isHexMode(m_mode) ? "%02X" : "%03o", value);
+    }
+    return QString::asprintf(isHexMode(m_mode) ? "%04X" : "%06o", value);
+}
+
+QString QConsoleView::promptData()
+{
+    quint16 address = (quint16)m_dataAddress;
+    return " " + dataAddressText(address) + "  " + memoryValueText(address) + ": ";
+}
+
+QString QConsoleView::inputTextData()
+{
+    return QString();
+}
+
+// Octal and hex input modes, Enter pressed: put the values to the memory and go to the address after them.
+// After an error nothing is written and the text stays in the input line to be corrected.
+void QConsoleView::execData(const QString &text)
+{
+    if (text.trimmed().isEmpty())  // Empty line: exit, the same as Esc
+    {
+        setMode(CONSOLE_MODE_COMMAND);
+        return;
+    }
+
+    bool okBytes = isByteMode(m_mode);
+    QVector<quint16> values;
+    const QString line = QString(text).replace(',', ' ').simplified();
+    if (line.isEmpty())  // Only commas
+    {
+        this->print(MESSAGE_WRONG_VALUE);
+        return;
+    }
+    const QStringList items = line.split(' ');
+    for (const QString &item : items)
+    {
+        bool okValue;
+        uint value = item.toUInt(&okValue, isHexMode(m_mode) ? 16 : 8);
+        if (!okValue || value > (okBytes ? 0xffu : 0xffffu))
+        {
+            this->print(tr("  Invalid value: %1\r\n").arg(item));
+            return;
+        }
+        values.append((quint16)value);
+    }
+
+    quint16 address = (quint16)m_dataAddress;
+    if (!setMemory(address, values.constData(), values.size(), okBytes))
+        return;
+
+    // Show the new content of the memory
+    int step = okBytes ? 1 : 2;
+    QString output;
+    for (int i = 0; i < values.size(); i++)
+    {
+        if (i % 8 == 0)
+            output = "  " + dataAddressText(address) + " ";
+        output += " " + memoryValueText(address);
+        address += step;
+        if (i % 8 == 7 || i == values.size() - 1)
+            this->printLine(output);
+    }
+
+    m_dataAddress = address;
     showModeLine();
 
     Global_UpdateAllViews();
@@ -550,13 +689,14 @@ void QConsoleView::cmdSaveMemoryFragment(const ConsoleCommandParams & params)
     saveMemoryDump(params.paramOct1, params.paramOct2);
 }
 
-// Write the words to RAM; if any of them is not in RAM, print the message and write nothing
-bool QConsoleView::setMemoryWords(quint16 address, const quint16* words, int count)
+// Write the words or the bytes to RAM; if any of them is not in RAM, print the message and write nothing
+bool QConsoleView::setMemory(quint16 address, const quint16* values, int count, bool okBytes)
 {
+    int step = okBytes ? 1 : 2;
     for (int i = 0; i < count; i++)
     {
         int addrtype;
-        g_pBoard->GetWordView((quint16)(address + i * 2), false, &addrtype);
+        g_pBoard->GetWordView((quint16)(address + i * step) & ~1, false, &addrtype);
         if ((addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM)
         {
             this->print(tr("  Can't change the value for this memory type.\r\n"));
@@ -565,13 +705,18 @@ bool QConsoleView::setMemoryWords(quint16 address, const quint16* words, int cou
     }
 
     for (int i = 0; i < count; i++)
-        g_pBoard->SetWord((quint16)(address + i * 2), words[i]);
+    {
+        if (okBytes)
+            g_pBoard->SetByte((quint16)(address + i), (quint8)values[i]);
+        else
+            g_pBoard->SetWord((quint16)(address + i * 2), values[i]);
+    }
     return true;
 }
 
 void QConsoleView::cmdSetMemoryAtAddress(const ConsoleCommandParams & params)
 {
-    if (setMemoryWords(params.paramOct1, &params.paramOct2, 1))
+    if (setMemory(params.paramOct1, &params.paramOct2, 1, false))
         Global_UpdateAllViews();
 }
 
@@ -761,7 +906,7 @@ enum ConsoleCommandArgInfo
 {
     ARGINFO_NONE,     // No parameters
     ARGINFO_REG,      // Register number 0..7
-    ARGINFO_OCT,      // Octal value
+    ARGINFO_OCT,      // Octal value; or hex, if the pattern has %hx
     ARGINFO_REG_OCT,  // Register number, octal value
     ARGINFO_OCT_OCT,  // Octal value, octal value
 };
@@ -777,7 +922,7 @@ struct ConsoleCommandStruct
 static ConsoleCommands[] =
 {
     // IMPORTANT! First list more complex forms with more arguments, then less complex forms
-    { _T("h"), ARGINFO_NONE, &QConsoleView::cmdShowHelp },
+    { _T("?"), ARGINFO_NONE, &QConsoleView::cmdShowHelp },
     { _T("c"), ARGINFO_NONE, &QConsoleView::cmdClearConsoleLog },
     { _T("r%d=%ho"), ARGINFO_REG_OCT, &QConsoleView::cmdSetRegisterValue },
     { _T("r%d %ho"), ARGINFO_REG_OCT, &QConsoleView::cmdSetRegisterValue },
@@ -794,6 +939,15 @@ static ConsoleCommands[] =
     { _T("D"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
     { _T("a%ho"), ARGINFO_OCT, &QConsoleView::cmdAssembleAtAddress },
     { _T("a"), ARGINFO_NONE, &QConsoleView::cmdAssembleAtPC },
+    { _T("o%ho"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
+    { _T("ob%ho"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
+    { _T("o"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
+    { _T("ob"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
+    // The hex address can start with b, so hb goes before h
+    { _T("hb"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
+    { _T("hb%hx"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
+    { _T("h"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
+    { _T("h%hx"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
     { _T("u%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSaveMemoryFragment },
     { _T("u"), ARGINFO_NONE, &QConsoleView::cmdSaveMemoryDump },
     { _T("m%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
