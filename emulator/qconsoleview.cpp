@@ -13,6 +13,22 @@
 
 const int CONSOLE_HISTORY_SIZE = 32;  // Commands kept in memory
 
+typedef QString(QConsoleView::* CONSOLE_MODE_TEXT_CALLBACK)();
+typedef void(QConsoleView::* CONSOLE_MODE_EXEC_CALLBACK)(const QString& text);
+
+// Modes of the input line; Esc returns to the command mode from any other mode
+struct ConsoleModeStruct
+{
+    CONSOLE_MODE_TEXT_CALLBACK prompt;     // Text of the prompt
+    CONSOLE_MODE_TEXT_CALLBACK inputText;  // Initial text of the input line
+    CONSOLE_MODE_EXEC_CALLBACK execute;    // Enter pressed
+}
+static const ConsoleModes[] =  // Indexed by ConsoleMode
+{
+    { &QConsoleView::promptCommand, &QConsoleView::inputTextCommand, &QConsoleView::execCommand },
+    { &QConsoleView::promptAssemble, &QConsoleView::inputTextAssemble, &QConsoleView::execAssemble },
+};
+
 QString QConsoleView::MESSAGE_UNKNOWN_COMMAND;
 QString QConsoleView::MESSAGE_WRONG_VALUE;
 QString QConsoleView::MESSAGE_INVALID_REGNUM;
@@ -45,9 +61,11 @@ QConsoleView::QConsoleView()
     m_prompt->setFont(font);
     m_edit->setFont(font);
 
+    m_mode = CONSOLE_MODE_COMMAND;
+    m_asmAddress = 0;
     m_historyPos = -1;
     m_edit->installEventFilter(this);  // For Up/Down keys: command history
-    QObject::connect(m_edit, SIGNAL(returnPressed()), this, SLOT(execConsoleCommand()));
+    QObject::connect(m_edit, SIGNAL(returnPressed()), this, SLOT(execInputLine()));
     QObject::connect(m_edit, SIGNAL(textEdited(QString)), this, SLOT(commandEdited()));
 
     this->print(tr("Use the 'h' command to show help.\r\n\r\n"));
@@ -80,11 +98,52 @@ void QConsoleView::activate()
 
 void QConsoleView::updatePrompt()
 {
-    CProcessor* pProc = getCurrentProcessor();
-    if (pProc == nullptr) return;
-    char buffer[15];
-    _snprintf(buffer, 15, " %06o> ", pProc->GetPC());
-    m_prompt->setText(buffer);
+    if (g_pBoard == nullptr) return;
+
+    // The text is made from the memory, that could change; keep it if the user is editing it already
+    if (m_mode != CONSOLE_MODE_COMMAND && m_edit->text() == m_modeText)
+    {
+        QString text = (this->*(ConsoleModes[m_mode].inputText))();
+        if (text != m_modeText)
+        {
+            m_modeText = text;
+            m_edit->setText(text);
+        }
+    }
+
+    m_prompt->setText((this->*(ConsoleModes[m_mode].prompt))());
+}
+
+void QConsoleView::setMode(ConsoleMode mode)
+{
+    m_mode = mode;
+    m_historyPos = -1;
+    showModeLine();
+}
+
+// Start a new input line in the current mode
+void QConsoleView::showModeLine()
+{
+    m_modeText = (this->*(ConsoleModes[m_mode].inputText))();
+    m_edit->setText(m_modeText);  // Caret to the end
+    updatePrompt();
+}
+
+QString QConsoleView::promptCommand()
+{
+    return QString::asprintf(" %06o> ", getCurrentProcessor()->GetPC());
+}
+
+QString QConsoleView::inputTextCommand()
+{
+    return QString();
+}
+
+QString QConsoleView::promptAssemble()
+{
+    int addrtype;
+    quint16 value = g_pBoard->GetWordView(m_asmAddress, true, &addrtype);
+    return QString::asprintf(" %06o  %06o: ", m_asmAddress, value);
 }
 
 void QConsoleView::print(const QString &message)
@@ -146,6 +205,22 @@ void QConsoleView::printMemoryDump(quint16 address, int lines)
     }
 }
 
+// Text of the instruction at the current address, in the form that the assembler accepts
+QString QConsoleView::inputTextAssemble()
+{
+    quint16 memory[3];
+    int addrtype;
+    for (int i = 0; i < 3; i++)
+        memory[i] = g_pBoard->GetWordView((quint16)(m_asmAddress + i * 2), true, &addrtype);
+
+    char instr[8];
+    char args[32];
+    DisassembleInstruction(memory, m_asmAddress, instr, args);
+    if (strcmp(instr, "unknown") == 0)
+        return QString::asprintf(".WORD %06o", memory[0]);
+    return (args[0] == 0) ? QString(instr) : QString("%1 %2").arg(instr, args);
+}
+
 // Print disassembled instructions
 // Return value: number of words disassembled
 int QConsoleView::printDisassemble(quint16 address, bool okOneInstr, bool okShort)
@@ -205,6 +280,10 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  c          Clear console log\r\n"
             "  d          Disassemble from PC; use D for short format\r\n"
             "  dXXXXXX    Disassemble from address XXXXXX\r\n"
+            "  a          Assemble from PC\r\n"
+            "  aXXXXXX    Assemble from address XXXXXX; edit the instruction and press Enter,\r\n"
+            "             Enter without changes goes to the next instruction,\r\n"
+            "             Esc or an empty line to exit\r\n"
             "  g          Go; free run\r\n"
             "  gXXXXXX    Go; run the processor until a breakpoint at address XXXXXX\r\n"
             "  m          Memory dump at current address\r\n"
@@ -365,6 +444,71 @@ void QConsoleView::cmdPrintDisassembleAtPC(const ConsoleCommandParams & params)
     printDisassemble(address, false, okShort);
 }
 
+void QConsoleView::cmdAssembleAtAddress(const ConsoleCommandParams & params)
+{
+    m_asmAddress = params.paramOct1 & ~1;  // Instructions are at even addresses
+    setMode(CONSOLE_MODE_ASSEMBLE);
+}
+
+void QConsoleView::cmdAssembleAtPC(const ConsoleCommandParams &)
+{
+    m_asmAddress = getCurrentProcessor()->GetPC() & ~1;
+    setMode(CONSOLE_MODE_ASSEMBLE);
+}
+
+// Assemble mode, Enter pressed: put the instruction to the memory and go to the next one.
+// After an error the text stays in the input line to be corrected.
+void QConsoleView::execAssemble(const QString &text)
+{
+    if (text.trimmed().isEmpty())  // Empty line: exit, the same as Esc
+    {
+        setMode(CONSOLE_MODE_COMMAND);
+        return;
+    }
+
+    if (text != m_modeText)  // Without changes nothing is written, so it is possible to walk through ROM too
+    {
+        quint16 words[3];
+        int count;
+        AsmResult result = AssembleInstruction(text.toLatin1(), m_asmAddress, words, &count);
+        QString message;
+        switch (result)
+        {
+        case ASM_OK:
+            break;
+        case ASM_UNKNOWN_INSTRUCTION:
+            message = tr("  Unknown instruction.\r\n");
+            break;
+        case ASM_WRONG_OPERANDS:
+            message = tr("  Invalid operands.\r\n");
+            break;
+        case ASM_WRONG_NUMBER:
+            message = tr("  Invalid number, or the number is out of range.\r\n");
+            break;
+        case ASM_ODD_TARGET:
+            message = tr("  The branch address must be even.\r\n");
+            break;
+        case ASM_TARGET_TOO_FAR:
+            message = tr("  The branch address is out of range.\r\n");
+            break;
+        }
+        if (result != ASM_OK)
+        {
+            this->printLine(QString::asprintf("  %06o  ", m_asmAddress) + text);
+            this->print(message);
+            return;
+        }
+        if (!setMemoryWords(m_asmAddress, words, count))
+            return;
+    }
+
+    int length = printDisassemble(m_asmAddress, true, false);
+    m_asmAddress += length * 2;
+    showModeLine();
+
+    Global_UpdateAllViews();
+}
+
 void QConsoleView::saveMemoryDump(quint16 addr1, quint16 addr2)
 {
     if (addr2 <= addr1)
@@ -406,22 +550,29 @@ void QConsoleView::cmdSaveMemoryFragment(const ConsoleCommandParams & params)
     saveMemoryDump(params.paramOct1, params.paramOct2);
 }
 
-void QConsoleView::cmdSetMemoryAtAddress(const ConsoleCommandParams & params)
+// Write the words to RAM; if any of them is not in RAM, print the message and write nothing
+bool QConsoleView::setMemoryWords(quint16 address, const quint16* words, int count)
 {
-    quint16 address = params.paramOct1;
-    quint16 value = params.paramOct2;
-
-    int addrtype;
-    g_pBoard->GetWordView(address, false, &addrtype);
-    if ((addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM)
+    for (int i = 0; i < count; i++)
     {
-        this->print(tr("  Can't change the value for this memory type.\r\n"));
-        return;
+        int addrtype;
+        g_pBoard->GetWordView((quint16)(address + i * 2), false, &addrtype);
+        if ((addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM)
+        {
+            this->print(tr("  Can't change the value for this memory type.\r\n"));
+            return false;
+        }
     }
 
-    g_pBoard->SetWord(address, value);
+    for (int i = 0; i < count; i++)
+        g_pBoard->SetWord((quint16)(address + i * 2), words[i]);
+    return true;
+}
 
-    Global_UpdateAllViews();
+void QConsoleView::cmdSetMemoryAtAddress(const ConsoleCommandParams & params)
+{
+    if (setMemoryWords(params.paramOct1, &params.paramOct2, 1))
+        Global_UpdateAllViews();
 }
 
 void QConsoleView::cmdPrintMemoryDumpAtAddress(const ConsoleCommandParams & params)
@@ -641,6 +792,8 @@ static ConsoleCommands[] =
     { _T("D%ho"), ARGINFO_OCT, &QConsoleView::cmdPrintDisassembleAtAddress },
     { _T("d"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
     { _T("D"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
+    { _T("a%ho"), ARGINFO_OCT, &QConsoleView::cmdAssembleAtAddress },
+    { _T("a"), ARGINFO_NONE, &QConsoleView::cmdAssembleAtPC },
     { _T("u%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSaveMemoryFragment },
     { _T("u"), ARGINFO_NONE, &QConsoleView::cmdSaveMemoryDump },
     { _T("m%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
@@ -672,14 +825,19 @@ bool QConsoleView::eventFilter(QObject *watched, QEvent *event)
     if (watched == m_edit && event->type() == QEvent::KeyPress)
     {
         int key = static_cast<QKeyEvent*>(event)->key();
-        if (key == Qt::Key_Up)
+        if (key == Qt::Key_Up && m_mode == CONSOLE_MODE_COMMAND)
         {
             historyUp();
             return true;
         }
-        if (key == Qt::Key_Down)
+        if (key == Qt::Key_Down && m_mode == CONSOLE_MODE_COMMAND)
         {
             historyDown();
+            return true;
+        }
+        if (key == Qt::Key_Escape && m_mode != CONSOLE_MODE_COMMAND)  // Return to the command mode
+        {
+            setMode(CONSOLE_MODE_COMMAND);
             return true;
         }
         if (key == Qt::Key_Escape)  // Clear the command; if there is nothing to clear, go to the screen
@@ -733,12 +891,18 @@ void QConsoleView::historyDown()
     historyShow();
 }
 
-void QConsoleView::execConsoleCommand()
+void QConsoleView::execInputLine()
 {
-    QString command = m_edit->text();
+    QString text = m_edit->text();
+    (this->*(ConsoleModes[m_mode].execute))(text);
+}
+
+// Command mode, Enter pressed
+void QConsoleView::execCommand(const QString &text)
+{
     m_edit->clear();
-    historyAdd(command);  // Added before the execution, so a rejected command can be edited and retried
-    this->execConsoleCommand(command);
+    historyAdd(text);  // Added before the execution, so a rejected command can be edited and retried
+    this->execConsoleCommand(text);
 }
 
 void QConsoleView::execConsoleCommand(const QString &command)

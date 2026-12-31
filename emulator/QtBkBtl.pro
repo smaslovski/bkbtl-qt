@@ -10,6 +10,7 @@ SOURCES += main.cpp \
     emubase/Processor.cpp \
     emubase/Floppy.cpp \
     emubase/Disasm.cpp \
+    emubase/Asm.cpp \
     emubase/Board.cpp \
     emubase/SoundAY.cpp \
     Emulator.cpp \

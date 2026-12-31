@@ -18,6 +18,13 @@ struct ConsoleCommandParams
     quint16     paramOct1, paramOct2;
 };
 
+// Mode of the input line, see ConsoleModes in qconsoleview.cpp
+enum ConsoleMode
+{
+    CONSOLE_MODE_COMMAND,   // Normal mode: console commands
+    CONSOLE_MODE_ASSEMBLE,  // Edit the instructions one by one
+};
+
 class QConsoleView : public QWidget
 {
     Q_OBJECT
@@ -34,10 +41,10 @@ public:
     void activate();
 
 public slots:
-    void execConsoleCommand();
     void execConsoleCommand(const QString &command);
 
 private slots:
+    void execInputLine();  // Enter pressed
     void commandEdited();  // The user edits the line: the next Up starts from the newest command
 
 protected:
@@ -55,11 +62,19 @@ private:
     QStringList m_history;  // Oldest first, the newest command is the last element
     int m_historyPos;       // -1 = editing a new line; 0 = newest stored command, 1 = the one before, ...
 
+    ConsoleMode m_mode;
+    QString m_modeText;     // The text put to the input line by the current mode, to see if the user changed it
+    quint16 m_asmAddress;   // Assemble mode: address of the instruction being edited
+
+    void setMode(ConsoleMode mode);
+    void showModeLine();
+
     void historyAdd(const QString &command);
     void historyShow();
     void historyUp();
     void historyDown();
 
+    bool setMemoryWords(quint16 address, const quint16* words, int count);
     void printConsolePrompt();
     int printDisassemble(quint16 address, bool okOneInstr, bool okShort);
     void printRegister(const char * strName, quint16 value);
@@ -71,6 +86,14 @@ private:
 #endif
 
 public:
+    // Implementation of the modes
+    QString promptCommand();
+    QString inputTextCommand();
+    void execCommand(const QString &text);
+    QString promptAssemble();
+    QString inputTextAssemble();
+    void execAssemble(const QString &text);
+
     void cmdShowHelp(const ConsoleCommandParams& params);
     void cmdClearConsoleLog(const ConsoleCommandParams& params);
     void cmdSetRegisterValue(const ConsoleCommandParams& params);
@@ -82,6 +105,8 @@ public:
     void cmdStepOver(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtAddress(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtPC(const ConsoleCommandParams& params);
+    void cmdAssembleAtAddress(const ConsoleCommandParams& params);
+    void cmdAssembleAtPC(const ConsoleCommandParams& params);
     void cmdSaveMemoryDump(const ConsoleCommandParams& params);
     void cmdSaveMemoryFragment(const ConsoleCommandParams& params);
     void cmdSetMemoryAtAddress(const ConsoleCommandParams& params);

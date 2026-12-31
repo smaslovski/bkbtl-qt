@@ -33,6 +33,25 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 //   Return value: number of words in the instruction
 uint16_t DisassembleInstruction(const uint16_t* pMemory, uint16_t addr, TCHAR* sInstr, TCHAR* sArg);
 
+// Result of the assembler
+enum AsmResult
+{
+    ASM_OK = 0,
+    ASM_UNKNOWN_INSTRUCTION,  // No such mnemonic
+    ASM_WRONG_OPERANDS,       // Syntax error, missing or extra operands
+    ASM_WRONG_NUMBER,         // Not an octal number, or the number is out of range
+    ASM_ODD_TARGET,           // Branch to an odd address
+    ASM_TARGET_TOO_FAR,       // The branch can't reach the target
+};
+
+// Assemble one instruction of K1801VM1 processor, written the same way as the disassembler shows it.
+// Also accepts .WORD n, or a number alone, for any code. The numbers are octal, or decimal with a point at the end.
+//   strLine - the instruction, in any letter case
+//   addr    - address of the instruction
+//   pMemory - buffer for the words of the instruction, at least 3 words
+//   pLength - number of words in the instruction, 0 = error
+AsmResult AssembleInstruction(LPCTSTR strLine, uint16_t addr, uint16_t* pMemory, int* pLength);
+
 // Check if the instruction is a jump with a known target, for the jump arrow
 //   memory  - memory image: the instruction and the word after it (the offset or the address of the target)
 //   address - address of the instruction
