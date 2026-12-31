@@ -63,4 +63,5 @@ QT += multimedia
 DEFINES -= UNICODE _UNICODE
 TRANSLATIONS = bkbtl_en.ts
 CONFIG += c++11
+CONFIG += utf8_source  # The sources are UTF-8 without BOM, MSVC needs an option for that
 QMAKE_CXXFLAGS += -std=c++11
