@@ -4,6 +4,7 @@
 #include <QMenu>
 #include <QStyleOptionFocusRect>
 #include "main.h"
+#include "mainwindow.h"
 #include "qdisasmview.h"
 #include "Emulator.h"
 #include "emubase/Emubase.h"
@@ -70,7 +71,7 @@ void QDisasmView::contextMenuEvent(QContextMenuEvent *event)
         menu.addSeparator();
     }
 
-    menu.addAction(m_SubtitleItems.isEmpty() ? tr("Show Subtitles...") : tr("Hide Subtitles"), this, SLOT(showHideSubtitles()));
+    menu.addAction(m_SubtitleItems.isEmpty() ? tr("Load Subtitles...\tS") : tr("Unload Subtitles\tS"), this, SLOT(showHideSubtitles()));
     menu.exec(event->globalPos());
 }
 
@@ -152,6 +153,22 @@ void QDisasmView::mousePressEvent(QMouseEvent * event)
     QWidget::mousePressEvent(event);
 }
 
+void QDisasmView::keyPressEvent(QKeyEvent *event)
+{
+    switch (event->key())
+    {
+    case Qt::Key_S:
+        showHideSubtitles();
+        break;
+    case Qt::Key_Escape:
+        Global_getMainWindow()->focusConsole();
+        break;
+    default:
+        QWidget::keyPressEvent(event);
+        break;
+    }
+}
+
 void QDisasmView::showHideSubtitles()
 {
     if (m_SubtitleItems.size() > 0)
@@ -162,7 +179,7 @@ void QDisasmView::showHideSubtitles()
     {
         QFileDialog dlg;
         dlg.setWindowTitle(tr("Load Disasm Subtitles"));
-        dlg.setNameFilter(tr("Disasm subtitles (*.lst)"));
+        dlg.setNameFilter(tr("Disasm subtitles (*.lst);;All files (*)"));
         if (dlg.exec() == QDialog::Rejected)
             return;
         QString fileName = dlg.selectedFiles().at(0);
@@ -176,8 +193,14 @@ void QDisasmView::showHideSubtitles()
 
         QTextStream stream(&file);
         parseSubtitles(stream);
+        if (m_SubtitleItems.isEmpty())
+        {
+            AlertWarning(tr("Failed to parse the subtitles file."));
+            return;
+        }
     }
 
+    updateData();  // The list of lines has pointers to the subtitles, rebuild it
     updateWindowText();
     repaint();
 }
@@ -260,7 +283,8 @@ const DisasmSubtitleItem * QDisasmView::findSubtitle(quint16 address, quint16 ty
         return nullptr;
 
     const DisasmSubtitleItem * item = m_SubtitleItems.constData();
-    while (item->type != 0)
+    const DisasmSubtitleItem * itemEnd = item + m_SubtitleItems.size();
+    while (item != itemEnd)
     {
         if (item->address > address)
             return nullptr;
@@ -360,9 +384,8 @@ void QDisasmView::updateData()
                 if (lineindex >= MAX_DISASMLINECOUNT)
                     break;
                 m_DisasmLineItems.append(lineitem);
-                lineitem.address = address;
-                lineitem.value = memory[index];
-                lineitem.addrtype = addrtype[index];
+                lineitem.type = LINETYPE_NONE;
+                lineitem.pSubItem = nullptr;
             }
 
             // Subtitles - find a comment for an instruction or data

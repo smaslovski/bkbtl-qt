@@ -31,6 +31,7 @@ public:
     void printLine(const QString &message);
     void clear();
     void updatePrompt();
+    void activate();
 
 public slots:
     void execConsoleCommand();
@@ -64,6 +65,10 @@ private:
     void printRegister(const char * strName, quint16 value);
     void printMemoryDump(quint16 address, int lines = 8);
     void saveMemoryDump(quint16 addr1, quint16 addr2);
+    bool checkStopped();
+#if !defined(PRODUCT)
+    void setTrace(quint32 dwTrace);
+#endif
 
 public:
     void cmdShowHelp(const ConsoleCommandParams& params);
@@ -90,6 +95,15 @@ public:
     void cmdPrintAllBreakpoints(const ConsoleCommandParams& params);
     void cmdRemoveBreakpointAtAddress(const ConsoleCommandParams& params);
     void cmdRemoveAllBreakpoints(const ConsoleCommandParams& params);
+    void cmdPrintAllWatches(const ConsoleCommandParams& params);
+    void cmdSetWatchAtAddress(const ConsoleCommandParams& params);
+    void cmdRemoveWatchAtAddress(const ConsoleCommandParams& params);
+    void cmdRemoveAllWatches(const ConsoleCommandParams& params);
+#if !defined(PRODUCT)
+    void cmdTraceLogWithMask(const ConsoleCommandParams& params);
+    void cmdTraceLogOnOff(const ConsoleCommandParams& params);
+    void cmdClearTraceLog(const ConsoleCommandParams& params);
+#endif
 };
 
 #endif // QCONSOLEVIEW_H

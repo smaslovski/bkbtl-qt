@@ -8,6 +8,7 @@
 //////////////////////////////////////////////////////////////////////
 
 const int MAX_BREAKPOINTCOUNT = 16;
+const int MAX_WATCHESCOUNT = 16;
 
 extern CMotherboard* g_pBoard;
 extern BKConfiguration g_nEmulatorConfiguration;  // Current configuration
@@ -37,6 +38,16 @@ const quint16* Emulator_GetCPUBreakpointList();
 bool Emulator_IsBreakpoint();
 bool Emulator_IsBreakpoint(quint16 address);
 void Emulator_RemoveAllBreakpoints();
+
+// Watches: addresses shown in the debug view with their values
+bool Emulator_AddWatch(quint16 address);
+const quint16* Emulator_GetWatchList();  // The list ends with 0177777
+bool Emulator_RemoveWatch(quint16 address);
+void Emulator_RemoveAllWatches();
+
+#if !defined(PRODUCT)
+void Emulator_SetTrace(quint32 dwTrace);  // TRACE_XXX flags; the trace goes to trace.log
+#endif
 
 void Emulator_Start();
 void Emulator_Stop();

@@ -6,6 +6,7 @@
 
 class CMotherboard;
 class CProcessor;
+class QScrollBar;
 class QToolBar;
 class QDebugCtrl;
 
@@ -18,11 +19,15 @@ public:
     CProcessor* getCurrentProc() const;
     void updateToolbar();
     void updateData();
+    void updateLayout();  // Call it when the list of watches changes
+    QSize sizeHint() const { return minimumSize(); }
 
 protected:
     void paintEvent(QPaintEvent *event);
+    void resizeEvent(QResizeEvent *);
     void focusInEvent(QFocusEvent *);
     void focusOutEvent(QFocusEvent *);
+    void keyPressEvent(QKeyEvent *);
 
 private:
     QToolBar* m_toolbar;
@@ -49,6 +54,7 @@ public:
     QDebugCtrl(QDebugView *debugView);
 
     virtual void updateData() { }
+    virtual int updateScrollBar(int /*height*/) { return 0; }  // Returns the width of the scroll bar, 0 = no scroll bar
     virtual DebugCtrlHitTest hitTest(int x, int y);
 
 public slots:
@@ -63,6 +69,7 @@ protected:
 
 protected:
     CProcessor* getProc() const { return m_pDebugView->getCurrentProc(); }
+    void drawAddressAndValue(QPainter &painter, int x, int y, quint16 address);
 };
 
 class QDebugProcessorCtrl : public QDebugCtrl
@@ -99,6 +106,7 @@ protected:
     void paintEvent(QPaintEvent *event);
 
 protected:
+    quint16 m_wDebugCpuR6;     // SP value on the last update
     quint16 m_wDebugCpuR6Old;  // SP value on previous step
 };
 
@@ -108,8 +116,15 @@ class QDebugPortsCtrl : public QDebugCtrl
 public:
     QDebugPortsCtrl(QDebugView *debugView);
 
+    virtual int updateScrollBar(int height);
+
 protected:
     void paintEvent(QPaintEvent *event);
+    void resizeEvent(QResizeEvent *);
+    void wheelEvent(QWheelEvent *event);
+
+private:
+    QScrollBar* m_scrollbar;
 };
 
 class QDebugBreakpointsCtrl : public QDebugCtrl

@@ -85,15 +85,33 @@ const char* TRACELOG_NEWLINE = "\r\n";
 
 FILE* Common_LogFile = nullptr;
 
-void DebugLog(const char* message)
+// Open the log file; the log always starts empty
+static void DebugLogCreateFile()
 {
     if (Common_LogFile == nullptr)
-    {
-        Common_LogFile = ::fopen(TRACELOG_FILE_NAME, "a+b");
-        //TODO: Check if Common_LogFile == nullptr
-    }
+        Common_LogFile = ::fopen(TRACELOG_FILE_NAME, "wb");
+}
 
-    ::fseek(Common_LogFile, 0, SEEK_END);
+void DebugLogCloseFile()
+{
+    if (Common_LogFile == nullptr)
+        return;
+
+    ::fclose(Common_LogFile);
+    Common_LogFile = nullptr;
+}
+
+void DebugLogClear()
+{
+    DebugLogCloseFile();
+    DebugLogCreateFile();
+}
+
+void DebugLog(const char* message)
+{
+    DebugLogCreateFile();
+    if (Common_LogFile == nullptr)
+        return;
 
     size_t dwLength = strlen(message) * sizeof(char);
     ::fwrite(message, 1, dwLength, Common_LogFile);

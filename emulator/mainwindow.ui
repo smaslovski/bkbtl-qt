@@ -95,7 +95,10 @@
     <addaction name="actionDebugDisasmView"/>
     <addaction name="actionDebugInstrHistoryView"/>
     <addaction name="actionDebugMemoryView"/>
+    <addaction name="actionDebugMemoryMapView"/>
+    <addaction name="actionDebugSpriteViewer"/>
     <addaction name="actionDebugTeletypeView"/>
+    <addaction name="actionDebugSubtitles"/>
     <addaction name="separator"/>
     <addaction name="actionDebugStepInto"/>
     <addaction name="actionDebugStepOver"/>
@@ -399,6 +402,28 @@
    </property>
    <property name="shortcut">
     <string>F10</string>
+   </property>
+  </action>
+  <action name="actionDebugMemoryMapView">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Memory Map</string>
+   </property>
+  </action>
+  <action name="actionDebugSpriteViewer">
+   <property name="icon">
+    <iconset resource="QtBkBtl.qrc">
+     <normaloff>:/images/iconSprites.svg</normaloff>:/images/iconSprites.svg</iconset>
+   </property>
+   <property name="text">
+    <string>Sprite Viewer</string>
+   </property>
+  </action>
+  <action name="actionDebugSubtitles">
+   <property name="text">
+    <string>Disasm Subtitles</string>
    </property>
   </action>
   <action name="actionDebugTeletypeView">

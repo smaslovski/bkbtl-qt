@@ -102,6 +102,8 @@ void DebugPrint(const char* message);
 void DebugPrintFormat(const char* pszFormat, ...);
 void DebugLog(const char* message);
 void DebugLogFormat(const char* pszFormat, ...);
+void DebugLogClear();
+void DebugLogCloseFile();
 
 #endif // !defined(PRODUCT)
 

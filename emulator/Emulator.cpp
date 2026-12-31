@@ -35,6 +35,8 @@ bool g_okEmulatorRunning = false;
 int m_wEmulatorCPUBpsCount = 0;
 quint16 m_EmulatorCPUBps[MAX_BREAKPOINTCOUNT + 1];
 quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
+int m_wEmulatorWatchesCount = 0;
+quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 0177777, the end of the list
 
 static bool m_okEmulatorSound = false;
 static int m_nEmulatorCovox = COVOX_OFF;
@@ -200,6 +202,8 @@ bool Emulator_Init()
         m_EmulatorCPUBps[i] = address;
         if (address != 0177777) m_wEmulatorCPUBpsCount = i + 1;
     }
+
+    Emulator_RemoveAllWatches();
 
     g_pBoard = new CMotherboard();
 
@@ -548,6 +552,41 @@ void Emulator_RemoveAllBreakpoints()
     m_wEmulatorCPUBpsCount = 0;
 }
 
+bool Emulator_AddWatch(quint16 address)
+{
+    if (m_wEmulatorWatchesCount == MAX_WATCHESCOUNT || address == 0177777)
+        return false;
+    for (int i = 0; i < m_wEmulatorWatchesCount; i++)  // Check if the watch exists
+    {
+        if (m_EmulatorWatches[i] == address)
+            return false;  // Already in the list
+    }
+    m_EmulatorWatches[m_wEmulatorWatchesCount++] = address;
+    return true;
+}
+const quint16* Emulator_GetWatchList() { return m_EmulatorWatches; }
+bool Emulator_RemoveWatch(quint16 address)
+{
+    for (int i = 0; i < m_wEmulatorWatchesCount; i++)
+    {
+        if (m_EmulatorWatches[i] == address)
+        {
+            m_wEmulatorWatchesCount--;
+            for (; i < m_wEmulatorWatchesCount; i++)  // Keep the order of the others
+                m_EmulatorWatches[i] = m_EmulatorWatches[i + 1];
+            m_EmulatorWatches[m_wEmulatorWatchesCount] = 0177777;
+            return true;
+        }
+    }
+    return false;
+}
+void Emulator_RemoveAllWatches()
+{
+    for (int i = 0; i <= MAX_WATCHESCOUNT; i++)
+        m_EmulatorWatches[i] = 0177777;
+    m_wEmulatorWatchesCount = 0;
+}
+
 // Instruction history: ring buffer filled by Emulator_Instruction_Callback
 static InstructionRecord m_InstrHistory[INSTR_HISTORY_SIZE];
 static int m_InstrHistoryHead = 0;    // Index of the next record to write
@@ -602,7 +641,7 @@ LPCTSTR Emulator_GetInterruptName(quint16 vector)
     }
 }
 
-// Called by the CPU before each instruction is executed
+// Called by the CPU before each instruction is executed; records the history and writes the trace
 void CALLBACK Emulator_Instruction_Callback(const CProcessor* pProc, uint16_t address, uint16_t opcode)
 {
     // Instruction is at most 3 words long
@@ -614,6 +653,27 @@ void CALLBACK Emulator_Instruction_Callback(const CProcessor* pProc, uint16_t ad
     record.words[2] = g_pBoard->GetWordView((quint16)(address + 2 * 2), true, &addrtype);
     record.psw = pProc->GetPSW();
     record.interrupt = false;
+
+#if !defined(PRODUCT)
+    quint32 dwTrace = g_pBoard->GetTrace();
+    if ((dwTrace & TRACE_CPU) == 0)
+        return;
+
+    int instrtype = ADDRTYPE_RAM;  // Address type of the instruction itself
+    g_pBoard->GetWordView(address, true, &instrtype);
+    int memtype = instrtype & ADDRTYPE_MASK;  // Without the RAM page number
+    if (!(memtype == ADDRTYPE_RAM && (dwTrace & TRACE_CPURAM)) &&
+        !(memtype == ADDRTYPE_ROM && (dwTrace & TRACE_CPUROM)))
+        return;
+
+    char instr[8];
+    char args[32];
+    DisassembleInstruction(record.words, address, instr, args);
+    if ((g_pBoard->GetConfiguration() & BK_COPT_BK0011) != 0 && memtype == ADDRTYPE_RAM)
+        DebugLogFormat("%d:%06o\t%s\t%s\r\n", instrtype & ADDRTYPE_RAMMASK, address, instr, args);
+    else
+        DebugLogFormat("%06o\t%s\t%s\r\n", address, instr, args);
+#endif // !PRODUCT
 }
 
 // Called by the CPU when an interrupt has been taken, the new PC/PSW are already loaded
@@ -626,7 +686,20 @@ void CALLBACK Emulator_Interrupt_Callback(const CProcessor* pProc, uint16_t oldP
     record.words[2] = pProc->GetPSW();
     record.psw = pProc->GetPSW();
     record.interrupt = true;
+
+#if !defined(PRODUCT)
+    if ((g_pBoard->GetTrace() & TRACE_CPUINT) != 0)
+        DebugLogFormat("%06o\tINT\t%06o\t%s\t%06o\r\n",
+                oldPc, vector, Emulator_GetInterruptName(vector), pProc->GetPC());
+#endif // !PRODUCT
 }
+
+#if !defined(PRODUCT)
+void Emulator_SetTrace(quint32 dwTrace)
+{
+    g_pBoard->SetTrace(dwTrace);
+}
+#endif // !PRODUCT
 
 bool Emulator_SystemFrame()
 {

@@ -11,6 +11,8 @@ class QDebugView;
 class QDisasmView;
 class QInstrHistoryView;
 class QMemoryView;
+class QMemoryMapView;
+class QSpriteView;
 class QTeletypeView;
 class QTapeView;
 class QLabel;
@@ -43,6 +45,7 @@ public:
     void showFps(double framesPerSecond);
     bool isDebugMode();
     void focusScreen();
+    void focusConsole();
 
 public:
     void saveStateImage(const QString& filename);
@@ -74,6 +77,9 @@ public slots:
     void debugDisasmView();
     void debugInstrHistoryView();
     void debugMemoryView();
+    void debugMemoryMapView();
+    void debugSpriteViewer();
+    void debugSubtitles();
     void debugTeletypeView();
     void debugStepInto();
     void debugStepOver();
@@ -110,6 +116,10 @@ private:
     QDockWidget* m_dockInstrHistory;
     QMemoryView * m_memory;
     QDockWidget* m_dockMemory;
+    QMemoryMapView * m_memoryMap;
+    QDockWidget* m_dockMemoryMap;
+    bool m_okMemoryMapShown;  // The Memory Map was open when the debug views were hidden
+    QSpriteView * m_sprites;  // Created on the first use
     QTeletypeView * m_teletype;
     QDockWidget* m_dockTeletype;
     QTapeView * m_tape;

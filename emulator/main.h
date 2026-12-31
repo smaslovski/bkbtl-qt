@@ -64,9 +64,15 @@ quint16 Settings_GetDebugBreakpoint(int bpno);
 void Settings_SetDebugMemoryAddress(quint16 address);
 quint16 Settings_GetDebugMemoryAddress();
 bool Settings_GetDebugMemoryByte();
+void Settings_SetDebugMemoryBase(quint16 address);  // First address shown in the memory view
+quint16 Settings_GetDebugMemoryBase();
 void Settings_SetDebugMemoryByte(bool flag);
 void Settings_SetDebugMemoryNumeral(quint16 mode);
 quint16 Settings_GetDebugMemoryNumeral();
+void Settings_SetSpriteAddress(quint16 value);
+quint16 Settings_GetSpriteAddress();
+void Settings_SetSpriteWidth(quint16 value);  // Width of the sprites, in bytes
+quint16 Settings_GetSpriteWidth();
 
 
 //////////////////////////////////////////////////////////////////////

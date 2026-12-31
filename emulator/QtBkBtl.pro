@@ -20,6 +20,8 @@ SOURCES += main.cpp \
     qinstrhistoryview.cpp \
     qconsoleview.cpp \
     qmemoryview.cpp \
+    qmemorymapview.cpp \
+    qspriteview.cpp \
     qteletypeview.cpp \
     qtapeview.cpp \
     faketape.cpp \
@@ -44,6 +46,8 @@ HEADERS += mainwindow.h \
     qinstrhistoryview.h \
     qconsoleview.h \
     qmemoryview.h \
+    qmemorymapview.h \
+    qspriteview.h \
     qteletypeview.h \
     qtapeview.h \
     faketape.h \

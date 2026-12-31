@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include <QtGui>
 #include <QMenu>
+#include <QScrollBar>
 #include <QStyleFactory>
 #include <QStyleOptionFocusRect>
 #include <QToolBar>
@@ -23,50 +24,68 @@ QDebugView::QDebugView(QWidget *mainWindow) :
     int cyLine = fontmetrics.height();
     int cyHeight = cyLine * 16 + cyLine / 2;
     this->setMinimumSize(36 + cxChar * 33, cyHeight);
-    this->setMaximumHeight(cyHeight);
 
     m_toolbar = new QToolBar(this);
-    m_toolbar->setGeometry(0, 0, 36, cyHeight);
     m_toolbar->setOrientation(Qt::Vertical);
     m_toolbar->setIconSize(QSize(24, 24));
     m_toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     m_toolbar->setFocusPolicy(Qt::NoFocus);
     m_toolbar->setStyle(QStyleFactory::create("windows"));  // fix for macOS to remove gradient background
 
-    int x = 36 + 4;
-    int cxProc = cxChar * 33;
     m_procCtrl = new QDebugProcessorCtrl(this);
-    m_procCtrl->setGeometry(x, 0, cxProc, cyHeight);
-    x += cxProc + 4;
-    int cxStack = cxChar * 17 + cxChar / 2;
     m_stackCtrl = new QDebugStackCtrl(this);
-    m_stackCtrl->setGeometry(x, 0, cxStack, cyHeight);
-    x += cxStack + 4;
-    int cxPorts = cxChar * 27;
     m_portsCtrl = new QDebugPortsCtrl(this);
-    m_portsCtrl->setGeometry(x, 0, cxPorts, cyHeight);
-    x += cxPorts + 4;
-    int cxBreaks = cxChar * 9;
     m_breaksCtrl = new QDebugBreakpointsCtrl(this);
-    m_breaksCtrl->setGeometry(x, 0, cxBreaks, cyHeight);
-    x += cxBreaks + 4;
-    int cxMemmap = cxChar * 25;
     m_memmapCtrl = new QDebugMemoryMapCtrl(this);
-    m_memmapCtrl->setGeometry(x, 0, cxMemmap, cyHeight);
+    updateLayout();
 
     m_actionDebugger = m_toolbar->addAction(QIcon(":/images/iconDebugger.svg"), "");
     m_toolbar->addSeparator();
     QAction* actionStepInto = m_toolbar->addAction(QIcon(":/images/iconStepInto.svg"), "");
     QAction* actionStepOver = m_toolbar->addAction(QIcon(":/images/iconStepOver.svg"), "");
+    m_toolbar->addSeparator();
+    QAction* actionSprites = m_toolbar->addAction(QIcon(":/images/iconSprites.svg"), "");
+    actionSprites->setToolTip(tr("Sprite Viewer"));
     m_actionDebugger->setCheckable(true);
 
     QObject::connect(m_actionDebugger, SIGNAL(triggered()), mainWindow, SLOT(debugConsoleView()));
     QObject::connect(actionStepInto, SIGNAL(triggered()), mainWindow, SLOT(debugStepInto()));
     QObject::connect(actionStepOver, SIGNAL(triggered()), mainWindow, SLOT(debugStepOver()));
+    QObject::connect(actionSprites, SIGNAL(triggered()), mainWindow, SLOT(debugSpriteViewer()));
 
     setFocusPolicy(Qt::ClickFocus);
 
     updateToolbar();
+}
+
+// Place the controls side by side, all of them take the full height
+void QDebugView::updateLayout()
+{
+    int cxChar = QFontMetrics(Common_GetMonospacedFont()).averageCharWidth();
+    int cyHeight = this->height();
+
+    m_toolbar->setGeometry(0, 0, 36, cyHeight);
+
+    const struct { QDebugCtrl* ctrl; int width; } controls[] =
+    {
+        { m_procCtrl,   cxChar * 33 },
+        { m_stackCtrl,  cxChar * 17 + cxChar / 2 },
+        { m_portsCtrl,  cxChar * 27 },
+        { m_breaksCtrl, cxChar * 9 },
+        { m_memmapCtrl, cxChar * 25 },
+    };
+    int x = 36 + 4;
+    for (const auto& item : controls)
+    {
+        int width = item.width + item.ctrl->updateScrollBar(cyHeight);
+        item.ctrl->setGeometry(x, 0, width, cyHeight);
+        x += width + 4;
+    }
+}
+
+void QDebugView::resizeEvent(QResizeEvent *)
+{
+    updateLayout();
 }
 
 CProcessor* QDebugView::getCurrentProc() const
@@ -87,6 +106,7 @@ void QDebugView::updateData()
     m_portsCtrl->updateData();
     m_breaksCtrl->updateData();
     m_memmapCtrl->updateData();
+    updateLayout();  // The number of the ports depends on the configuration
 }
 
 void QDebugView::focusInEvent(QFocusEvent *)
@@ -96,6 +116,14 @@ void QDebugView::focusInEvent(QFocusEvent *)
 void QDebugView::focusOutEvent(QFocusEvent *)
 {
     repaint();  // Need to draw focus rect
+}
+
+void QDebugView::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Escape)
+        Global_getMainWindow()->focusConsole();
+    else
+        QWidget::keyPressEvent(event);
 }
 
 //void QDebugView::contextMenuEvent(QContextMenuEvent *event)
@@ -143,6 +171,42 @@ DebugCtrlHitTest QDebugCtrl::hitTest(int /*x*/, int y)
 
     m_lastHitTest = hit;
     return hit;
+}
+
+// Draw the address and the word at this address, the color of the value depends on the memory type
+void QDebugCtrl::drawAddressAndValue(QPainter &painter, int x, int y, quint16 address)
+{
+    int cxChar = painter.fontMetrics().averageCharWidth();
+    QColor colorText = palette().color(QPalette::Text);
+
+    painter.setPen(colorText);
+    DrawOctalValue(painter, x, y, address);
+    x += 7 * cxChar;
+
+    int addrtype;
+    quint16 value = g_pBoard->GetWordView(address, false, &addrtype);
+    switch (addrtype & ADDRTYPE_MASK)  // Without the RAM page number
+    {
+    case ADDRTYPE_RAM:
+        if (Emulator_GetChangeRamStatus(address) != 0)
+            painter.setPen(Common_GetColorShifted(palette(), COLOR_VALUECHANGED));
+        DrawOctalValue(painter, x, y, value);
+        break;
+    case ADDRTYPE_ROM:
+        painter.setPen(Common_GetColorShifted(palette(), COLOR_MEMORYROM));
+        DrawOctalValue(painter, x, y, value);
+        break;
+    case ADDRTYPE_IO:
+        painter.setPen(Common_GetColorShifted(palette(), COLOR_MEMORYIO));
+        DrawOctalValue(painter, x, y, g_pBoard->GetPortView(address));
+        break;
+    default:
+        painter.setPen(Common_GetColorShifted(palette(), COLOR_MEMORYNA));
+        painter.drawText(x, y, "  NA  ");
+        break;
+    }
+
+    painter.setPen(colorText);
 }
 
 void QDebugCtrl::copyAddressOctal()
@@ -331,7 +395,7 @@ void QDebugProcessorCtrl::contextMenuEvent(QContextMenuEvent *event)
 QDebugStackCtrl::QDebugStackCtrl(QDebugView *debugView)
     : QDebugCtrl(debugView)
 {
-    m_wDebugCpuR6Old = 0;
+    m_wDebugCpuR6 = m_wDebugCpuR6Old = 0;
 }
 
 void QDebugStackCtrl::paintEvent(QPaintEvent * /*event*/)
@@ -351,35 +415,13 @@ void QDebugStackCtrl::paintEvent(QPaintEvent * /*event*/)
 
     int x = cxChar / 2, y = cyLine;
 
-    CProcessor* pProc = getProc();
-    int reg = 6;
-    quint16 oldValue = m_wDebugCpuR6Old;
-
-    quint16 current = pProc->GetReg(reg);
-    quint16 previous = oldValue;
-    bool okExec = false; //(reg == 7);
-
-    // Reading from memory into the buffer
-    quint16 memory[16];
-    int addrtype[16];
-    for (int idx = 0; idx < 16; idx++)
-    {
-        memory[idx] = g_pBoard->GetWordView(
-                current + idx * 2 - 16, okExec, addrtype + idx);
-    }
+    quint16 current = getProc()->GetSP() & ~1;
+    quint16 previous = m_wDebugCpuR6Old & ~1;
 
     quint16 address = current - 16;
     for (int index = 0; index < 16; index++)    // Draw strings
     {
-        // Address
-        painter.setPen(colorText);
-        DrawOctalValue(painter, x + 3 * cxChar, y, address);
-
-        // Value at the address
-        quint16 value = memory[index];
-        quint16 wChanged = Emulator_GetChangeRamStatus(address);
-        painter.setPen(wChanged != 0 ? colorChanged : colorText);
-        DrawOctalValue(painter, x + 10 * cxChar, y, value);
+        drawAddressAndValue(painter, x + 3 * cxChar, y, address);
 
         // Current position
         if (address == current)
@@ -387,7 +429,7 @@ void QDebugStackCtrl::paintEvent(QPaintEvent * /*event*/)
             painter.setPen(colorText);
             painter.drawText(x + 2 * cxChar, y, ">");
             painter.setPen(current != previous ? colorChanged : colorText);
-            painter.drawText(x, y, REGISTER_NAME[reg]);
+            painter.drawText(x, y, REGISTER_NAME[6]);
         }
         else if (address == previous)
         {
@@ -404,7 +446,8 @@ void QDebugStackCtrl::paintEvent(QPaintEvent * /*event*/)
 
 void QDebugStackCtrl::updateData()
 {
-    m_wDebugCpuR6Old = g_pBoard->GetCPU()->GetSP();
+    m_wDebugCpuR6Old = m_wDebugCpuR6;
+    m_wDebugCpuR6 = g_pBoard->GetCPU()->GetSP();
 }
 
 DebugCtrlHitTest QDebugStackCtrl::hitTest(int x, int y)
@@ -416,10 +459,12 @@ DebugCtrlHitTest QDebugStackCtrl::hitTest(int x, int y)
 
     const CProcessor* pProc = getProc();
 
-    hit.address = pProc->GetSP() - 16 + hit.line * 2;
+    hit.address = (pProc->GetSP() & ~1) - 16 + hit.line * 2;
 
     int addrtype;
     hit.value = g_pBoard->GetWordView(hit.address, false, &addrtype);
+    if ((addrtype & ADDRTYPE_MASK) == ADDRTYPE_IO)
+        hit.value = g_pBoard->GetPortView(hit.address);
 
     return hit;
 }
@@ -444,9 +489,71 @@ void QDebugStackCtrl::contextMenuEvent(QContextMenuEvent *event)
 
 //////////////////////////////////////////////////////////////////////
 
+static const struct
+{
+    uint16_t address;   // Address shown in the first column
+    uint16_t portview;  // PORTVIEW_* selector passed to GetPortView
+    const char* description;
+}
+PORTS[] =
+{
+    { 0177660, PORTVIEW_KEYBSTATUS,  "keyb state" },
+    { 0177662, PORTVIEW_KEYBDATA,    "keyb data" },
+    { 0177662, PORTVIEW_PALETTE,     "palette" },
+    { 0177664, PORTVIEW_SCROLL,      "scroll" },
+    { 0177706, PORTVIEW_TIMERREL,    "timer rel" },
+    { 0177710, PORTVIEW_TIMERVAL,    "timer val" },
+    { 0177712, PORTVIEW_TIMERCTL,    "timer ctl" },
+    { 0177714, PORTVIEW_PARALLELIN,  "parallel in" },
+    { 0177714, PORTVIEW_PARALLELOUT, "parallel out" },
+    { 0177716, PORTVIEW_SYSTEM,      "system" },
+    { 0177716, PORTVIEW_SYSTEMMEM,   "system mem" },
+    { 0177716, PORTVIEW_SYSTEMTAP,   "system tape" },
+};
+const int PORTS_COUNT = sizeof(PORTS) / sizeof(PORTS[0]);
+
 QDebugPortsCtrl::QDebugPortsCtrl(QDebugView *debugView)
     : QDebugCtrl(debugView)
 {
+    m_scrollbar = new QScrollBar(Qt::Vertical, this);
+    m_scrollbar->hide();
+    QObject::connect(m_scrollbar, SIGNAL(valueChanged(int)), this, SLOT(update()));
+}
+
+// Show the scroll bar if the watches and the ports don't fit the height; the scroll bar is in lines
+int QDebugPortsCtrl::updateScrollBar(int height)
+{
+    int lines = 1 + PORTS_COUNT;  // With the header line
+    if ((g_pBoard != nullptr) && (g_pBoard->GetConfiguration() & BK_COPT_FDD) != 0)
+        lines += 2;
+    int watches = 0;
+    for (const quint16* pws = Emulator_GetWatchList(); watches < MAX_WATCHESCOUNT && pws[watches] != 0177777; )
+        watches++;
+    if (watches > 0)
+        lines += watches + 2;  // The header and the empty line
+
+    QFontMetrics fontmetrics(Common_GetMonospacedFont());
+    int visible = qMax(1, (height - fontmetrics.descent()) / fontmetrics.height());
+    m_scrollbar->setPageStep(visible);
+    m_scrollbar->setRange(0, qMax(0, lines - visible));
+
+    bool okShow = lines > visible;
+    m_scrollbar->setVisible(okShow);
+    return okShow ? m_scrollbar->sizeHint().width() : 0;
+}
+
+void QDebugPortsCtrl::resizeEvent(QResizeEvent *)
+{
+    int width = m_scrollbar->sizeHint().width();
+    m_scrollbar->setGeometry(this->width() - width, 0, width, this->height());
+}
+
+void QDebugPortsCtrl::wheelEvent(QWheelEvent *event)
+{
+    if (m_scrollbar->isHidden())
+        event->ignore();
+    else
+        QCoreApplication::sendEvent(m_scrollbar, event);
 }
 
 void QDebugPortsCtrl::paintEvent(QPaintEvent * /*event*/)
@@ -461,39 +568,31 @@ void QDebugPortsCtrl::paintEvent(QPaintEvent * /*event*/)
     int cxChar = fontmetrics.averageCharWidth();
     int cyLine = fontmetrics.height();
 
-    int x = cxChar, y = cyLine;
+    int x = cxChar, y = cyLine * (1 - m_scrollbar->value());
+
+    // Watches, if any; the ports go below them
+    const quint16* pws = Emulator_GetWatchList();
+    if (*pws != 0177777)
+    {
+        painter.drawText(x, y, tr("Watches"));
+        y += cyLine;
+        for (; *pws != 0177777; pws++)
+        {
+            drawAddressAndValue(painter, x, y, *pws);
+            y += cyLine;
+        }
+        y += cyLine;
+    }
 
     painter.drawText(x, y, tr("Ports"));
     y += cyLine;
 
-    static const struct
+    for (size_t i = 0; i < (size_t)PORTS_COUNT; i++)
     {
-        uint16_t address;   // Address shown in the first column
-        uint16_t portview;  // PORTVIEW_* selector passed to GetPortView
-        const char* description;
-    }
-    ports[] =
-    {
-        { 0177660, PORTVIEW_KEYBSTATUS,  "keyb state" },
-        { 0177662, PORTVIEW_KEYBDATA,    "keyb data" },
-        { 0177662, PORTVIEW_PALETTE,     "palette" },
-        { 0177664, PORTVIEW_SCROLL,      "scroll" },
-        { 0177706, PORTVIEW_TIMERREL,    "timer rel" },
-        { 0177710, PORTVIEW_TIMERVAL,    "timer val" },
-        { 0177712, PORTVIEW_TIMERCTL,    "timer ctl" },
-        { 0177714, PORTVIEW_PARALLELIN,  "parallel in" },
-        { 0177714, PORTVIEW_PARALLELOUT, "parallel out" },
-        { 0177716, PORTVIEW_SYSTEM,      "system" },
-        { 0177716, PORTVIEW_SYSTEMMEM,   "system mem" },
-        { 0177716, PORTVIEW_SYSTEMTAP,   "system tape" },
-    };
-
-    for (size_t i = 0; i < sizeof(ports) / sizeof(ports[0]); i++)
-    {
-        uint16_t value = g_pBoard->GetPortView(ports[i].portview);
-        DrawOctalValue(painter, x + 0 * cxChar, y, ports[i].address);
+        uint16_t value = g_pBoard->GetPortView(PORTS[i].portview);
+        DrawOctalValue(painter, x + 0 * cxChar, y, PORTS[i].address);
         DrawOctalValue(painter, x + 7 * cxChar, y, value);
-        painter.drawText(x + 14 * cxChar, y, ports[i].description);
+        painter.drawText(x + 14 * cxChar, y, PORTS[i].description);
         y += cyLine;
     }
 

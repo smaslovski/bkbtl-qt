@@ -31,5 +31,5 @@ void QTeletypeView::print(const QString & message)
     m_log->moveCursor(QTextCursor::End);
     // Insert the message
     m_log->insertPlainText(message);
-    //TODO: Scroll to caret
+    m_log->ensureCursorVisible();
 }

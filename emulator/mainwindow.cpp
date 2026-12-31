@@ -24,6 +24,8 @@
 #include "qdisasmview.h"
 #include "qinstrhistoryview.h"
 #include "qmemoryview.h"
+#include "qmemorymapview.h"
+#include "qspriteview.h"
 #include "qteletypeview.h"
 #include "qtapeview.h"
 #include "faketape.h"
@@ -61,6 +63,9 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDebugDisasmView, SIGNAL(triggered()), this, SLOT(debugDisasmView()));
     QObject::connect(ui->actionDebugInstrHistoryView, SIGNAL(triggered()), this, SLOT(debugInstrHistoryView()));
     QObject::connect(ui->actionDebugMemoryView, SIGNAL(triggered()), this, SLOT(debugMemoryView()));
+    QObject::connect(ui->actionDebugMemoryMapView, SIGNAL(triggered()), this, SLOT(debugMemoryMapView()));
+    QObject::connect(ui->actionDebugSpriteViewer, SIGNAL(triggered()), this, SLOT(debugSpriteViewer()));
+    QObject::connect(ui->actionDebugSubtitles, SIGNAL(triggered()), this, SLOT(debugSubtitles()));
     QObject::connect(ui->actionDebugTeletypeView, SIGNAL(triggered()), this, SLOT(debugTeletypeView()));
     QObject::connect(ui->actionDebugStepInto, SIGNAL(triggered()), this, SLOT(debugStepInto()));
     QObject::connect(ui->actionDebugStepOver, SIGNAL(triggered()), this, SLOT(debugStepOver()));
@@ -114,6 +119,8 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDrivesFloppy2, SIGNAL(triggered()), mapFloppy, SLOT(map()));
     QObject::connect(ui->actionDrivesFloppy3, SIGNAL(triggered()), mapFloppy, SLOT(map()));
 
+    ui->actionDebugStepOver->setShortcuts({ QKeySequence(Qt::Key_F10), QKeySequence(Qt::SHIFT + Qt::Key_F11) });
+
     // Views
     m_screen = new QEmulatorScreen();
     m_keyboard = new QKeyboardView();
@@ -122,6 +129,9 @@ MainWindow::MainWindow(QWidget *parent) :
     m_disasm = new QDisasmView();
     m_instrHistory = new QInstrHistoryView();
     m_memory = new QMemoryView();
+    m_memoryMap = new QMemoryMapView();
+    m_okMemoryMapShown = false;
+    m_sprites = nullptr;
     m_teletype = new QTeletypeView();
     m_tape = new QTapeView();
 
@@ -148,6 +158,10 @@ MainWindow::MainWindow(QWidget *parent) :
     m_dockMemory = new QDockWidget(tr("Memory"));
     m_dockMemory->setObjectName("dockMemory");
     m_dockMemory->setWidget(m_memory);
+    m_memory->updateWindowText();
+    m_dockMemoryMap = new QDockWidget(tr("Memory Map"));
+    m_dockMemoryMap->setObjectName("dockMemoryMap");
+    m_dockMemoryMap->setWidget(m_memoryMap);
     m_dockConsole = new QDockWidget(tr("Debug Console"));
     m_dockConsole->setObjectName("dockConsole");
     m_dockConsole->setWidget(m_console);
@@ -166,6 +180,8 @@ MainWindow::MainWindow(QWidget *parent) :
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockInstrHistory, Qt::Vertical);
     this->splitDockWidget(m_dockDisasm, m_dockInstrHistory, Qt::Horizontal);  // Instruction History is to the right of Disasm
     this->addDockWidget(Qt::RightDockWidgetArea, m_dockMemory, Qt::Vertical);
+    this->addDockWidget(Qt::RightDockWidgetArea, m_dockMemoryMap, Qt::Vertical);
+    this->splitDockWidget(m_dockMemory, m_dockMemoryMap, Qt::Horizontal);  // Memory Map is to the right of Memory
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockTape, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockConsole, Qt::Vertical);
     this->addDockWidget(Qt::BottomDockWidgetArea, m_dockTeletype);
@@ -202,12 +218,15 @@ MainWindow::~MainWindow()
     delete m_disasm;
     delete m_instrHistory;
     delete m_memory;
+    delete m_memoryMap;
+    delete m_sprites;
     delete m_teletype;
     delete m_dockConsole;
     delete m_dockDebug;
     delete m_dockDisasm;
     delete m_dockInstrHistory;
     delete m_dockMemory;
+    delete m_dockMemoryMap;
     delete m_dockTeletype;
     delete m_dockTape;
     delete m_statusLabelInfo;
@@ -264,6 +283,7 @@ void MainWindow::saveSettings(QSettings * settings)
     settings->setValue("MainWindow/DisasmView", m_dockDisasm->isVisible());
     settings->setValue("MainWindow/InstrHistoryView", m_dockInstrHistory->isVisible());
     settings->setValue("MainWindow/MemoryView", m_dockMemory->isVisible());
+    settings->setValue("MainWindow/MemoryMapView", m_dockMemoryMap->isVisible());
     settings->setValue("MainWindow/TeletypeView", m_dockTeletype->isVisible());
     settings->setValue("MainWindow/TapeView", m_dockTape->isVisible());
 }
@@ -288,6 +308,7 @@ void MainWindow::restoreSettings(QSettings * settings)
     m_dockDisasm->setVisible(settings->value("MainWindow/DisasmView", false).toBool());
     m_dockInstrHistory->setVisible(settings->value("MainWindow/InstrHistoryView", false).toBool());
     m_dockMemory->setVisible(settings->value("MainWindow/MemoryView", false).toBool());
+    m_dockMemoryMap->setVisible(settings->value("MainWindow/MemoryMapView", false).toBool());
     m_dockTeletype->setVisible(settings->value("MainWindow/TeletypeView", false).toBool());
     m_dockTape->setVisible(settings->value("MainWindow/TapeView", false).toBool());
 
@@ -345,6 +366,7 @@ void MainWindow::updateMenu()
     ui->actionDebugDisasmView->setChecked(m_dockDisasm->isVisible());
     ui->actionDebugInstrHistoryView->setChecked(m_dockInstrHistory->isVisible());
     ui->actionDebugMemoryView->setChecked(m_dockMemory->isVisible());
+    ui->actionDebugMemoryMapView->setChecked(m_dockMemoryMap->isVisible());
     ui->actionDebugTeletypeView->setChecked(m_dockTeletype->isVisible());
 
     if (m_debug != nullptr)
@@ -363,6 +385,10 @@ void MainWindow::updateAllViews()
         m_instrHistory->updateData();
     if (m_memory != nullptr)
         m_memory->updateData();
+    if (m_memoryMap != nullptr)
+        m_memoryMap->updateData();
+    if (m_sprites != nullptr)
+        m_sprites->updateData();
     if (m_console != nullptr)
         m_console->updatePrompt();
 
@@ -382,12 +408,20 @@ void MainWindow::updateAllViews()
 void MainWindow::redrawDebugView()
 {
     if (m_debug != nullptr)
+    {
+        m_debug->updateLayout();
         m_debug->repaint();
+    }
 }
 void MainWindow::redrawDisasmView()
 {
     if (m_disasm != nullptr)
         m_disasm->repaint();
+}
+
+void MainWindow::focusConsole()
+{
+    m_console->activate();
 }
 
 void MainWindow::updateWindowText()
@@ -886,6 +920,9 @@ void MainWindow::debugConsoleView()
     m_dockDisasm->setVisible(okShow);
     m_dockInstrHistory->setVisible(okShow);
     m_dockMemory->setVisible(okShow);
+    if (!okShow)
+        m_okMemoryMapShown = !m_dockMemoryMap->isHidden();
+    m_dockMemoryMap->setVisible(okShow && m_okMemoryMapShown);
 
     if (!okShow)
     {
@@ -913,6 +950,24 @@ void MainWindow::debugMemoryView()
     m_dockMemory->setVisible(!m_dockMemory->isVisible());
     updateMenu();
     shrinkToContents();
+}
+void MainWindow::debugMemoryMapView()
+{
+    m_dockMemoryMap->setVisible(!m_dockMemoryMap->isVisible());
+    updateMenu();
+    shrinkToContents();
+}
+void MainWindow::debugSpriteViewer()
+{
+    if (m_sprites == nullptr)
+        m_sprites = new QSpriteView(this);
+    m_sprites->show();
+    m_sprites->raise();
+    m_sprites->activateWindow();
+}
+void MainWindow::debugSubtitles()
+{
+    m_disasm->showHideSubtitles();
 }
 void MainWindow::debugTeletypeView()
 {

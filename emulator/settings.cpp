@@ -133,6 +133,16 @@ quint16 Settings_GetDebugMemoryAddress()
     return (quint16)value.toUInt();
 }
 
+void Settings_SetDebugMemoryBase(quint16 address)
+{
+    Global_getSettings()->setValue("DebugMemoryBase", address);
+}
+quint16 Settings_GetDebugMemoryBase()
+{
+    QVariant value = Global_getSettings()->value("DebugMemoryBase", Settings_GetDebugMemoryAddress());
+    return (quint16)value.toUInt();
+}
+
 void Settings_SetDebugMemoryByte(bool flag)
 {
     Global_getSettings()->setValue("DebugMemoryByte", flag);
@@ -150,6 +160,26 @@ void Settings_SetDebugMemoryNumeral(quint16 mode)
 quint16 Settings_GetDebugMemoryNumeral()
 {
     QVariant value = Global_getSettings()->value("DebugMemoryNumeral", 0);
+    return (quint16)value.toUInt();
+}
+
+void Settings_SetSpriteAddress(quint16 value)
+{
+    Global_getSettings()->setValue("SpriteAddress", value);
+}
+quint16 Settings_GetSpriteAddress()
+{
+    QVariant value = Global_getSettings()->value("SpriteAddress", 0);
+    return (quint16)value.toUInt();
+}
+
+void Settings_SetSpriteWidth(quint16 value)
+{
+    Global_getSettings()->setValue("SpriteWidth", value);
+}
+quint16 Settings_GetSpriteWidth()
+{
+    QVariant value = Global_getSettings()->value("SpriteWidth", 2);
     return (quint16)value.toUInt();
 }
 

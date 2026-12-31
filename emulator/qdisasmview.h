@@ -68,6 +68,7 @@ protected:
     void focusOutEvent(QFocusEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
 
     void parseSubtitles(QTextStream& stream);
     void addSubtitle(quint16 addr, DisasmSubtitleType type, const QString& comment);

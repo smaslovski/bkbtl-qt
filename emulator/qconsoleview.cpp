@@ -70,6 +70,14 @@ void QConsoleView::clear()
     m_log->clear();
 }
 
+// Move the keyboard focus to the command line
+void QConsoleView::activate()
+{
+    if (!isVisible()) return;
+    window()->activateWindow();  // For the console in its own window
+    m_edit->setFocus();
+}
+
 void QConsoleView::updatePrompt()
 {
     CProcessor* pProc = getCurrentProcessor();
@@ -101,21 +109,14 @@ void QConsoleView::printConsolePrompt()
     this->print(buffer);
 }
 
+// Print register name, octal, hex and binary value
 void QConsoleView::printRegister(const char * strName, quint16 value)
 {
-    char buffer[31];
-    char* p = buffer;
-    *p++ = ' ';
-    *p++ = ' ';
-    strcpy(p, strName);  p += 2;
-    *p++ = ' ';
-    PrintOctalValue(p, value);  p += 6;
-    *p++ = ' ';
-    PrintBinaryValue(p, value);  p += 16;
-    *p++ = '\r';
-    *p++ = '\n';
-    *p++ = 0;
-    this->print(buffer);
+    char bufoct[7], bufhex[5], bufbin[17];
+    PrintOctalValue(bufoct, value);
+    PrintHexValue(bufhex, value);
+    PrintBinaryValue(bufbin, value);
+    this->print(QString::asprintf("  %s %s %s %s\r\n", strName, bufoct, bufhex, bufbin));
 }
 
 void QConsoleView::printMemoryDump(quint16 address, int lines)
@@ -124,39 +125,22 @@ void QConsoleView::printMemoryDump(quint16 address, int lines)
 
     for (int line = 0; line < lines; line++)
     {
-        quint16 dump[8];
-        for (int i = 0; i < 8; i++)
-            dump[i] = g_pBoard->GetWord(address + i * 2, false);
-
-        char buffer[2 + 6 + 2 + 7 * 8 + 1 + 16 + 1 + 2];
-        char* pBuf = buffer;
-        *pBuf = ' ';  pBuf++;
-        *pBuf = ' ';  pBuf++;
-        PrintOctalValue(pBuf, address);  pBuf += 6;
-        *pBuf = ' ';  pBuf++;
-        *pBuf = ' ';  pBuf++;
+        QString values = QString::asprintf("  %06o  ", address);
+        QString chars;
         for (int i = 0; i < 8; i++)
         {
-            PrintOctalValue(pBuf, dump[i]);  pBuf += 6;
-            *pBuf = ' ';  pBuf++;
-        }
-        *pBuf = ' ';  pBuf++;
-//        for (int i = 0; i < 8; i++) {
-//            quint16 word = dump[i];
-//            quint8 ch1 = LOBYTE(word);
-//            char wch1 = Translate_BK_Unicode(ch1);
-//            if (ch1 < 32) wch1 = '·';
-//            *pBuf = wch1;  pBuf++;
-//            quint8 ch2 = HIBYTE(word);
-//            char wch2 = Translate_BK_Unicode(ch2);
-//            if (ch2 < 32) wch2 = '·';
-//            *pBuf = wch2;  pBuf++;
-//        }
-        *pBuf++ = '\r';
-        *pBuf++ = '\n';
-        *pBuf = 0;
+            // The debugger view of memory: no side effects on the ports, no bus timeouts
+            int addrtype;
+            quint16 word = g_pBoard->GetWordView((quint16)(address + i * 2), false, &addrtype);
+            values += QString::asprintf("%06o ", word);
 
-        this->print(buffer);
+            quint8 ch1 = (quint8)(word & 0xff);
+            chars += QChar(ch1 < 32 ? (quint16)0x00b7 : Translate_BK_Unicode(ch1));
+            quint8 ch2 = (quint8)(word >> 8);
+            chars += QChar(ch2 < 32 ? (quint16)0x00b7 : Translate_BK_Unicode(ch2));
+        }
+
+        this->print(values + " " + chars + "\r\n");
 
         address += 16;
     }
@@ -236,6 +220,15 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  bXXXXXX    Set breakpoint at address XXXXXX\r\n"
             "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
             "  bc         Remove all breakpoints\r\n"
+            "  w          List the watches\r\n"
+            "  wXXXXXX    Set watch at address XXXXXX\r\n"
+            "  wcXXXXXX   Remove watch at address XXXXXX\r\n"
+            "  wc         Remove all watches\r\n"
+#if !defined(PRODUCT)
+            "  t          Trace on/off to trace.log file\r\n"
+            "  tXXXXXX    Set the trace flags: 1=ROM, 2=RAM instructions, 4=interrupts, 100=floppy\r\n"
+            "  tc         Clear trace.log file\r\n"
+#endif
             "  u          Save a memory dump to file memdump.bin\r\n"
             "  uXXXXXX YYYYYY  Save a memory fragment to file memdump.bin\r\n"
             "  mo         Type MO<Enter> (BASIC) or P M<Enter> (FOCAL) to exit to Monitor\r\n"
@@ -282,6 +275,7 @@ void QConsoleView::cmdPrintAllRegisters(const ConsoleCommandParams &)
         quint16 value = pProc->GetReg(r);
         this->printRegister(name, value);
     }
+    this->printRegister("PS", pProc->GetPSW());
 }
 
 void QConsoleView::cmdSetRegisterPSW(const ConsoleCommandParams & params)
@@ -303,8 +297,19 @@ void QConsoleView::cmdPrintRegisterPSW(const ConsoleCommandParams &)
     this->printRegister("PS", value);
 }
 
+// Print the message if the emulator is running: the step commands make no sense then
+bool QConsoleView::checkStopped()
+{
+    if (!g_okEmulatorRunning)
+        return true;
+    this->print(tr("  The emulator is running.\r\n"));
+    return false;
+}
+
 void QConsoleView::cmdStepInto(const ConsoleCommandParams &)
 {
+    if (!checkStopped()) return;
+
     CProcessor* pProc = getCurrentProcessor();
 
     this->printDisassemble(pProc->GetPC(), true, false);
@@ -317,6 +322,8 @@ void QConsoleView::cmdStepInto(const ConsoleCommandParams &)
 
 void QConsoleView::cmdStepOver(const ConsoleCommandParams &)
 {
+    if (!checkStopped()) return;
+
     CProcessor* pProc = getCurrentProcessor();
 
     int instrLength = this->printDisassemble(pProc->GetPC(), true, false);
@@ -469,13 +476,16 @@ void QConsoleView::cmdRunToAddress(const ConsoleCommandParams & params)
     quint16 value = params.paramOct1;
 
     Emulator_SetTempCPUBreakpoint(value);
-    Emulator_Start();
+    if (!g_okEmulatorRunning)
+        Emulator_Start();
 
     Global_UpdateMenu();
 }
 
 void QConsoleView::cmdRun(const ConsoleCommandParams &)
 {
+    if (g_okEmulatorRunning) return;
+
     Emulator_Start();
     Global_UpdateAllViews();
 }
@@ -525,6 +535,75 @@ void QConsoleView::cmdRemoveAllBreakpoints(const ConsoleCommandParams &)
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
+
+void QConsoleView::cmdPrintAllWatches(const ConsoleCommandParams &)
+{
+    const quint16* pws = Emulator_GetWatchList();
+    if (*pws == 0177777)
+    {
+        this->print(tr("  No watches defined.\r\n"));
+        return;
+    }
+
+    for (; *pws != 0177777; pws++)
+    {
+        int addrtype;
+        quint16 value = g_pBoard->GetWordView(*pws, false, &addrtype);
+        if ((addrtype & ADDRTYPE_MASK) == ADDRTYPE_IO)
+            value = g_pBoard->GetPortView(*pws);
+        this->print(QString::asprintf("  %06o %06o\r\n", *pws, value));
+    }
+}
+
+void QConsoleView::cmdSetWatchAtAddress(const ConsoleCommandParams & params)
+{
+    if (!Emulator_AddWatch(params.paramOct1 & ~1))  // Watches show words
+        this->print(tr("  Failed to add the watch.\r\n"));
+    Global_RedrawDebugView();
+}
+
+void QConsoleView::cmdRemoveWatchAtAddress(const ConsoleCommandParams & params)
+{
+    if (!Emulator_RemoveWatch(params.paramOct1 & ~1))
+        this->print(tr("  Failed to remove the watch.\r\n"));
+    Global_RedrawDebugView();
+}
+
+void QConsoleView::cmdRemoveAllWatches(const ConsoleCommandParams &)
+{
+    Emulator_RemoveAllWatches();
+    Global_RedrawDebugView();
+}
+
+#if !defined(PRODUCT)
+void QConsoleView::setTrace(quint32 dwTrace)
+{
+    Emulator_SetTrace(dwTrace);
+    if (dwTrace != TRACE_NONE)
+        this->print(tr("  Trace ON, trace flags %1\r\n").arg(dwTrace, 6, 8, QLatin1Char('0')));
+    else
+    {
+        this->print(tr("  Trace OFF.\r\n"));
+        DebugLogCloseFile();
+    }
+}
+
+void QConsoleView::cmdTraceLogWithMask(const ConsoleCommandParams & params)
+{
+    setTrace(params.paramOct1);
+}
+
+void QConsoleView::cmdTraceLogOnOff(const ConsoleCommandParams &)
+{
+    setTrace(g_pBoard->GetTrace() == TRACE_NONE ? TRACE_ALL : TRACE_NONE);
+}
+
+void QConsoleView::cmdClearTraceLog(const ConsoleCommandParams &)
+{
+    DebugLogClear();
+    this->print(tr("  Trace log cleared.\r\n"));
+}
+#endif
 
 
 enum ConsoleCommandArgInfo
@@ -576,6 +655,15 @@ static ConsoleCommands[] =
     { _T("b"), ARGINFO_NONE, &QConsoleView::cmdPrintAllBreakpoints },
     { _T("bc%ho"), ARGINFO_OCT, &QConsoleView::cmdRemoveBreakpointAtAddress },
     { _T("bc"), ARGINFO_NONE, &QConsoleView::cmdRemoveAllBreakpoints },
+    { _T("w%ho"), ARGINFO_OCT, &QConsoleView::cmdSetWatchAtAddress },
+    { _T("w"), ARGINFO_NONE, &QConsoleView::cmdPrintAllWatches },
+    { _T("wc%ho"), ARGINFO_OCT, &QConsoleView::cmdRemoveWatchAtAddress },
+    { _T("wc"), ARGINFO_NONE, &QConsoleView::cmdRemoveAllWatches },
+#if !defined(PRODUCT)
+    { _T("t%ho"), ARGINFO_OCT, &QConsoleView::cmdTraceLogWithMask },
+    { _T("t"), ARGINFO_NONE, &QConsoleView::cmdTraceLogOnOff },
+    { _T("tc"), ARGINFO_NONE, &QConsoleView::cmdClearTraceLog },
+#endif
 };
 const size_t ConsoleCommandsCount = sizeof(ConsoleCommands) / sizeof(ConsoleCommands[0]);
 
@@ -592,6 +680,15 @@ bool QConsoleView::eventFilter(QObject *watched, QEvent *event)
         if (key == Qt::Key_Down)
         {
             historyDown();
+            return true;
+        }
+        if (key == Qt::Key_Escape)  // Clear the command; if there is nothing to clear, go to the screen
+        {
+            m_historyPos = -1;
+            if (m_edit->text().isEmpty())
+                Global_focusScreen();
+            else
+                m_edit->clear();
             return true;
         }
     }
@@ -648,7 +745,6 @@ void QConsoleView::execConsoleCommand(const QString &command)
 {
     m_historyPos = -1;  // Also covers the commands put by toolbar and menu
     if (command.isNull() || command.isEmpty()) return;  // Nothing to do
-    if (g_okEmulatorRunning) return;
 
     // Echo command to the log
     this->printConsolePrompt();
