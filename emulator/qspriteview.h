@@ -1,4 +1,4 @@
-﻿#ifndef QSPRITEVIEW_H
+#ifndef QSPRITEVIEW_H
 #define QSPRITEVIEW_H
 
 #include <QAbstractScrollArea>

@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include <QKeyEvent>
 #include <QPainter>
 #include <QScrollBar>

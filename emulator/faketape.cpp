@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "main.h"
 #include "mainwindow.h"
 #include "Emulator.h"

@@ -1,4 +1,4 @@
-﻿#ifndef QMEMORYMAPVIEW_H
+#ifndef QMEMORYMAPVIEW_H
 #define QMEMORYMAPVIEW_H
 
 #include <QAbstractScrollArea>

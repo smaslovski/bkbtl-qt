@@ -1,4 +1,4 @@
-﻿#include "qsoundout.h"
+#include "qsoundout.h"
 #include <QAudioFormat>
 
 // Delays, in sample frames (one frame is a left and a right sample)

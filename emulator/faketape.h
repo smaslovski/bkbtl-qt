@@ -1,4 +1,4 @@
-﻿#ifndef FAKETAPE_H
+#ifndef FAKETAPE_H
 #define FAKETAPE_H
 
 // Fake tape: when a BK program uses the tape driver of the system ROM and no real (WAV) tape is in use,

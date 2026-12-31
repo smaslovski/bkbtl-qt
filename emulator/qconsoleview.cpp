@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "qconsoleview.h"
 #include <QFile>
 #include <QKeyEvent>
