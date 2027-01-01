@@ -756,6 +756,8 @@ void CProcessor::ExecuteCLR()
     {
         uint16_t dst_addr = GetWordAddr(m_methdest, m_regdest);
         if (m_RPLYrq) return;
+        GetWord(dst_addr);  // Read-modify-write bus cycle, the value is not used
+        if (m_RPLYrq) return;
         SetWord(dst_addr, 0);
         if (m_RPLYrq) return;
     }
@@ -1458,6 +1460,8 @@ void CProcessor::ExecuteSXT()  // SXT - sign-extend
     {
         uint16_t ea = GetWordAddr(m_methdest, m_regdest);
         if (m_RPLYrq) return;
+        GetWord(ea);  // Read-modify-write bus cycle, the value is not used
+        if (m_RPLYrq) return;
         SetWord(ea, GetN() ? 0177777 : 0);
         if (m_RPLYrq) return;
     }
@@ -1758,8 +1762,6 @@ void CProcessor::ExecuteMOVB()  // MOVB - move byte
     if (m_methdest)
     {
         dst_addr = GetByteAddr(m_methdest, m_regdest);
-        if (m_RPLYrq) return;
-        GetByte(dst_addr);
         if (m_RPLYrq) return;
         SetByte(dst_addr, dst);
         if (m_RPLYrq) return;
