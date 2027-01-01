@@ -29,7 +29,9 @@ public:  // Constructor / initialization
     void        MemoryError();
     void        AssertIRQ1();
     int         GetInternalTick() const { return m_internalTick; }
-    void        ClearInternalTick() { m_internalTick = 0; }
+    // True if the next tick begins a new instruction: the previous one has used up its time, the CPU is not in WAIT
+    bool        IsInstructionStart() const { return m_internalTick == 0 && !m_waitmode && !m_okStopped; }
+    bool        IsWaiting() const { return m_waitmode; }  // WAIT instruction, no interrupt yet
 
 public:
     static void Init();  // Initialize static tables

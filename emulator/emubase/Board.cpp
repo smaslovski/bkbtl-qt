@@ -119,6 +119,7 @@ void CMotherboard::SetInterruptCallback(INTERRUPTCALLBACK callback)
 void CMotherboard::Reset()
 {
     m_pCPU->Stop();
+    ResetFrame();
 
     // Reset ports
     m_Port177130mem = 0;  // Back to the extra RAM and the disk ROM
@@ -372,12 +373,41 @@ void CMotherboard::SetTimerState(uint16_t val) // Sets timer state, write to por
     m_timerflags = 0177400 | val;
 }
 
-void CMotherboard::DebugTicks()
+void CMotherboard::ResetFrame()
 {
-    m_pCPU->ClearInternalTick();
-    m_pCPU->Execute();
-    if (m_pFloppyCtl != nullptr)
-        m_pFloppyCtl->Periodic();
+    m_frameTicks = m_frameProcTicks = m_frameTimerTicks = 0;
+    m_teletypeTxCount = m_tapeReadError = 0;
+    m_stepState = STEP_NONE;
+    m_skipBreakpointPC = -1;
+}
+
+void CMotherboard::StartStep()
+{
+    // In WAIT there is nothing to execute: stop before the first instruction after it
+    m_stepState = m_pCPU->IsWaiting() ? STEP_EXECUTED : STEP_STARTED;
+}
+
+void CMotherboard::CancelStep()
+{
+    m_stepState = STEP_NONE;
+}
+
+void CMotherboard::SkipBreakpoint()
+{
+    m_skipBreakpointPC = m_pCPU->GetPC();
+}
+
+bool CMotherboard::CheckBreakpoint() const
+{
+    const uint16_t pc = m_pCPU->GetPC();
+    if (pc == m_skipBreakpointPC)
+        return false;
+    for (const uint16_t* pbps = m_CPUbps; *pbps != 0177777; pbps++)
+    {
+        if (pc == *pbps)
+            return true;
+    }
+    return false;
 }
 
 void CMotherboard::SetSoundAY(bool onoff)
@@ -397,49 +427,61 @@ void CMotherboard::SetSoundAY(bool onoff)
 * 312(.5) тиков FDD - каждый 32-й тик (300 RPM = 5 оборотов в секунду)
 * 34285(.5) тиков AY-3-891x: 1.714275 МГц (12МГц / 7 = 1.714 МГц, 5.83(3) мкс)
 */
-bool CMotherboard::SystemFrame()
+FrameResult CMotherboard::SystemFrame()
 {
     int frameProcTicks = (m_Configuration & BK_COPT_BK0011) ? 8 : 6;
     const int audioSamplesPerFrame = SOUNDSAMPLERATE / 50;  // 441, spread evenly over the 10000 frame ticks
-    m_SoundChanges = 0;
+    if (IsFrameStart())
+        m_SoundChanges = 0;
     const int teletypeTicks = 10000 / (9600 / 50);
     int floppyTicks = 32;  // FDD rotation is a fixed real-time rate (300 RPM), independent of CPU config
-    int teletypeTxCount = 0;
 
-    int frameTapeTicks = 0, tapeSamplesPerFrame = 0, tapeReadError = 0;
+    int frameTapeTicks = 0, tapeSamplesPerFrame = 0;
     if (m_TapeReadCallback != nullptr || m_TapeWriteCallback != nullptr)
     {
         tapeSamplesPerFrame = m_nTapeSampleRate / 50;
         frameTapeTicks = 10000 / tapeSamplesPerFrame;
     }
 
-    int timerTicks = 0;
-
-    for (int frameticks = 0; frameticks < 10000; frameticks++)
+    for (; m_frameTicks < 10000; m_frameTicks++)
     {
-        for (int procticks = 0; procticks < frameProcTicks; procticks++)  // CPU ticks
+        for (; m_frameProcTicks < frameProcTicks; m_frameProcTicks++)  // CPU ticks
         {
-            m_pCPU->Execute();
-            if (m_CPUbps != nullptr)  // Check for breakpoints
+            if (m_pCPU->IsInstructionStart())  // The only place to stop, nothing of this tick is done yet
             {
-                const uint16_t* pbps = m_CPUbps;
-                while (*pbps != 0177777) { if (m_pCPU->GetPC() == *pbps++) return false; }
+                if (m_stepState == STEP_EXECUTED)
+                {
+                    m_stepState = STEP_NONE;
+                    return FRAME_STEP;
+                }
+                if (m_stepState == STEP_STARTED)
+                    m_stepState = STEP_EXECUTED;
+                else if (m_CPUbps != nullptr && CheckBreakpoint())
+                {
+                    SkipBreakpoint();
+                    return FRAME_BREAKPOINT;
+                }
+                m_skipBreakpointPC = -1;
             }
 
-            timerTicks++;
-            if (timerTicks >= 128)
+            m_pCPU->Execute();
+
+            m_frameTimerTicks++;
+            if (m_frameTimerTicks >= 128)
             {
                 TimerTick();  // System timer tick: 31250 Hz = 32uS (BK-0011), 23437.5 Hz = 42.67 uS (BK-0010)
-                timerTicks = 0;
+                m_frameTimerTicks = 0;
             }
         }
 
-        if (frameticks == 0)
+        m_frameProcTicks = 0;
+
+        if (m_frameTicks == 0)
         {
             Tick50();  // 1/50 timer event
         }
 
-        if ((m_Configuration & BK_COPT_FDD) && (frameticks % floppyTicks == 0))  // FDD tick
+        if ((m_Configuration & BK_COPT_FDD) && (m_frameTicks % floppyTicks == 0))  // FDD tick
         {
             if (m_pFloppyCtl != nullptr)
                 m_pFloppyCtl->Periodic();
@@ -449,7 +491,7 @@ bool CMotherboard::SystemFrame()
         // 1.4% short of the sample rate: the sound output ran dry and cracked.
         // A sample is the speaker level averaged over the ticks since the previous one, not the level
         // at this tick: a box filter against the aliasing of the fast speaker edges.
-        if ((frameticks * audioSamplesPerFrame) % 10000 < audioSamplesPerFrame && m_SoundTicks > 0)
+        if ((m_frameTicks * audioSamplesPerFrame) % 10000 < audioSamplesPerFrame && m_SoundTicks > 0)
         {
             DoSound((uint8_t)((m_SoundHighTicks * 255 + m_SoundTicks / 2) / m_SoundTicks));
             m_SoundHighTicks = m_SoundTicks = 0;
@@ -458,17 +500,17 @@ bool CMotherboard::SystemFrame()
             m_SoundHighTicks++;
         m_SoundTicks++;
 
-        if ((m_TapeReadCallback != nullptr || m_TapeWriteCallback != nullptr) && frameticks % frameTapeTicks == 0)
+        if ((m_TapeReadCallback != nullptr || m_TapeWriteCallback != nullptr) && m_frameTicks % frameTapeTicks == 0)
         {
             int tapeSamples = 0;
             const int readsTotal = 10000 / frameTapeTicks;
             for (;;)
             {
                 tapeSamples++;
-                tapeReadError += readsTotal;
-                if (2 * tapeReadError >= tapeSamples)
+                m_tapeReadError += readsTotal;
+                if (2 * m_tapeReadError >= tapeSamples)
                 {
-                    tapeReadError -= tapeSamplesPerFrame;
+                    m_tapeReadError -= tapeSamplesPerFrame;
                     break;
                 }
             }
@@ -493,12 +535,12 @@ bool CMotherboard::SystemFrame()
             }
         }
 
-        if (frameticks % teletypeTicks == 0)  // One teletype baud-rate tick every teletypeTicks frame-ticks
+        if (m_frameTicks % teletypeTicks == 0)  // One teletype baud-rate tick every teletypeTicks frame-ticks
         {
-            if (teletypeTxCount > 0)
+            if (m_teletypeTxCount > 0)
             {
-                teletypeTxCount--;
-                if (teletypeTxCount == 0)  // Translation countdown finished - the byte translated
+                m_teletypeTxCount--;
+                if (m_teletypeTxCount == 0)  // Translation countdown finished - the byte translated
                 {
                     if (m_TeletypeCallback != nullptr)
                         (*m_TeletypeCallback)(m_Port177566 & 0xff);
@@ -511,12 +553,15 @@ bool CMotherboard::SystemFrame()
             }
             else if ((m_Port177564 & 0200) == 0)
             {
-                teletypeTxCount = 8;  // Start translation countdown
+                m_teletypeTxCount = 8;  // Start translation countdown
             }
         }
     }
 
-    return true;
+    // The counters start from zero in every frame
+    m_frameTicks = m_frameTimerTicks = 0;
+    m_teletypeTxCount = m_tapeReadError = 0;
+    return FRAME_COMPLETED;
 }
 
 // Key pressed or released
@@ -1234,7 +1279,11 @@ void CMotherboard::SaveToImage(uint8_t* pImage)
     // Board data
     uint16_t* pwImage = reinterpret_cast<uint16_t*>(pImage + 32);
     *pwImage++ = m_Configuration;
-    pwImage += 6;  // RESERVED
+    *pwImage++ = (uint16_t)m_frameTicks;  // Position in the frame, zeros in the older images: the frame start
+    *pwImage++ = (uint16_t)m_frameProcTicks;
+    *pwImage++ = (uint16_t)m_frameTimerTicks;
+    *pwImage++ = (uint16_t)m_teletypeTxCount;
+    pwImage += 2;  // RESERVED
     *pwImage++ = m_Port177560;
     *pwImage++ = m_Port177562;
     *pwImage++ = m_Port177564;
@@ -1272,7 +1321,12 @@ void CMotherboard::LoadFromImage(const uint8_t* pImage)
     const uint16_t* pwImage = reinterpret_cast<const uint16_t*>(pImage + 32);
     m_Configuration = *pwImage++; //TODO: call SetConfiguration() instead
     m_pCPU->SetVM1G((m_Configuration & BK_COPT_VM1G) != 0);  // The saved state defines the processor variant
-    pwImage += 6;  // RESERVED
+    ResetFrame();
+    m_frameTicks = *pwImage++ % 10000;
+    m_frameProcTicks = *pwImage++ % ((m_Configuration & BK_COPT_BK0011) ? 8 : 6);
+    m_frameTimerTicks = *pwImage++ % 128;
+    m_teletypeTxCount = *pwImage++ % 9;
+    pwImage += 2;  // RESERVED
     m_Port177560    = *pwImage++;
     m_Port177562    = *pwImage++;
     m_Port177564    = *pwImage++;

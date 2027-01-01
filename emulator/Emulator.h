@@ -49,10 +49,22 @@ void Emulator_RemoveAllWatches();
 void Emulator_SetTrace(quint32 dwTrace);  // TRACE_XXX flags; the trace goes to trace.log
 #endif
 
+// Why the emulation has stopped
+enum EmulatorStopReason
+{
+    STOP_USER,        // Stopped with the menu, the toolbar, or by the emulator itself to load a state
+    STOP_BREAKPOINT,
+    STOP_ADDRESS,     // Reached the address given to Emulator_SetTempCPUBreakpoint()
+    STOP_STEP,        // Step Into or Step Over is done
+};
+
 void Emulator_Start();
-void Emulator_Stop();
+void Emulator_Stop(EmulatorStopReason reason = STOP_USER);
+EmulatorStopReason Emulator_GetStopReason();  // The reason of the last stop
+void Emulator_StepInto();  // Execute one instruction; the devices get the time it takes. In WAIT: go to the next interrupt
+void Emulator_StepOver();  // The same, but a call or a loop is executed as a whole: then the emulator is left running
 void Emulator_Reset();
-bool Emulator_SystemFrame();
+bool Emulator_SystemFrame();  // Returns false if stopped in the middle, see Emulator_GetStopReason(); the next call continues
 float Emulator_GetUptime();  // BK uptime, in seconds
 
 void Emulator_GetScreenSize(int scrmode, int* pwid, int* phei);

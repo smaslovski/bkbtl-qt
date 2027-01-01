@@ -163,6 +163,15 @@ typedef void (CALLBACK* INSTRUCTIONCALLBACK)(const CProcessor* pProc, uint16_t a
 //   vector     Interrupt vector address
 typedef void (CALLBACK* INTERRUPTCALLBACK)(const CProcessor* pProc, uint16_t oldPc, uint16_t vector);
 
+// Why CMotherboard::SystemFrame() has returned. After a stop in the middle of the frame
+// the next call continues from the same tick, so the stops don't change the emulation.
+enum FrameResult
+{
+    FRAME_COMPLETED,
+    FRAME_BREAKPOINT,  // Before the instruction at the breakpoint address
+    FRAME_STEP,        // After the instruction requested with StartStep()
+};
+
 class CFloppyController;
 class CSoundAY;
 
@@ -197,7 +206,9 @@ public:  // Memory access  //TODO: Make it private
     uint16_t    GetROMWord(uint16_t offset) const;
     uint8_t     GetROMByte(uint16_t offset) const;
 public:  // Debug
-    void        DebugTicks();  // One Debug CPU tick -- use for debug step or debug breakpoint
+    void        StartStep();  // The next SystemFrame() executes one instruction and returns FRAME_STEP
+    void        CancelStep();
+    void        SkipBreakpoint();  // Call before the run: ignore a breakpoint at the current PC, to leave it
     void        SetCPUBreakpoints(const uint16_t* bps) { m_CPUbps = bps; } // Set CPU breakpoint list
     uint32_t    GetTrace() const { return m_dwTrace; }
     void        SetTrace(uint32_t dwTrace);
@@ -217,7 +228,8 @@ public:  // System control
     void        SetSoundAY(bool onoff);
 public:
     void        ExecuteCPU();  // Execute one CPU instruction
-    bool        SystemFrame();  // Do one frame -- use for normal run
+    FrameResult SystemFrame();  // Do one frame, or the rest of it after a stop in the middle
+    bool        IsFrameStart() const { return m_frameTicks == 0 && m_frameProcTicks == 0; }
     void        KeyboardEvent(uint8_t scancode, bool okPressed, uint8_t modifiers);  // Key pressed or released; modifiers: BK_KEYMOD_*
     uint16_t    GetKeyboardRegister() const;
     uint16_t    GetPrinterOutPort() const { return m_Port177714out; }
@@ -300,7 +312,23 @@ private:  // Timer implementation
     uint16_t    m_timerdivider;
     void        SetTimerReload(uint16_t val);   //sets timer reload value
     void        SetTimerState(uint16_t val);    //sets timer state
-private:
+private:  // Position in the frame, kept when a breakpoint or a step stops SystemFrame() in the middle
+    int         m_frameTicks;       // Frame ticks done, 0..9999
+    int         m_frameProcTicks;   // CPU ticks done in the current frame tick
+    int         m_frameTimerTicks;  // CPU ticks since the last timer tick
+    int         m_teletypeTxCount;  // Teletype translation countdown
+    int         m_tapeReadError;    // Error accumulator for the tape samples
+    void        ResetFrame();       // Go to the frame start
+private:  // Debug
+    enum StepState
+    {
+        STEP_NONE,
+        STEP_STARTED,   // Execute the next instruction
+        STEP_EXECUTED,  // Stop before the next instruction
+    };
+    StepState   m_stepState;
+    int         m_skipBreakpointPC;  // Ignore the breakpoint at this address until an instruction is executed; -1 = none
+    bool        CheckBreakpoint() const;
     const uint16_t* m_CPUbps;  // CPU breakpoint list, ends with 177777 value
     uint32_t    m_dwTrace;  // Trace flags
     int         m_SoundPrevValue;  // Previous value of the sound signal

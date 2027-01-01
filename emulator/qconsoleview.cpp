@@ -404,12 +404,13 @@ void QConsoleView::cmdStepInto(const ConsoleCommandParams &)
 {
     if (!checkStopped()) return;
 
-    CProcessor* pProc = getCurrentProcessor();
+    if (!getCurrentProcessor()->IsWaiting())  // In WAIT the instruction at PC is not executed yet
+        this->printDisassemble(getCurrentProcessor()->GetPC(), true, false);
 
-    this->printDisassemble(pProc->GetPC(), true, false);
+    Emulator_StepInto();
 
-    //pProc->Execute();
-    g_pBoard->DebugTicks();
+    if (getCurrentProcessor()->IsWaiting())
+        this->print(tr("  WAIT: no interrupt yet.\r\n"));
 
     Global_UpdateAllViews();
 }
@@ -418,27 +419,14 @@ void QConsoleView::cmdStepOver(const ConsoleCommandParams &)
 {
     if (!checkStopped()) return;
 
-    CProcessor* pProc = getCurrentProcessor();
+    this->printDisassemble(getCurrentProcessor()->GetPC(), true, false);
 
-    int instrLength = this->printDisassemble(pProc->GetPC(), true, false);
+    Emulator_StepOver();
 
-    // Jumps and returns don't come back to the next instruction: use the Step Into logic
-    int addrtype;
-    quint16 instr = g_pBoard->GetWordView(pProc->GetPC(), true, &addrtype);
-    if ((instr & ~(quint16)077) == PI_JMP || (instr & ~(quint16)0377) == PI_BR ||
-        (instr & ~(quint16)7) == PI_RTS || instr == PI_RTI || instr == PI_RTT)
-    {
-        g_pBoard->DebugTicks();
+    if (g_okEmulatorRunning)
+        Global_UpdateMenu();
+    else
         Global_UpdateAllViews();
-        return;
-    }
-
-    quint16 bpaddress = pProc->GetPC() + instrLength * 2;
-
-    Emulator_SetTempCPUBreakpoint(bpaddress);
-    Emulator_Start();
-
-    Global_UpdateMenu();
 }
 
 void QConsoleView::cmdPrintDisassembleAtAddress(const ConsoleCommandParams & params)

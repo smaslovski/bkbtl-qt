@@ -11,6 +11,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 // Emulator.cpp
 
 #include "stdafx.h"
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include "main.h"
 #include "mainwindow.h"
@@ -35,6 +36,8 @@ bool g_okEmulatorRunning = false;
 int m_wEmulatorCPUBpsCount = 0;
 quint16 m_EmulatorCPUBps[MAX_BREAKPOINTCOUNT + 1];
 quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
+static bool m_okEmulatorStepOver = false;  // The temporary breakpoint is the end of Step Over
+static EmulatorStopReason m_EmulatorStopReason = STOP_USER;
 int m_wEmulatorWatchesCount = 0;
 quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 0177777, the end of the list
 
@@ -427,17 +430,28 @@ void Emulator_Start()
     m_emulatorTime.restart();
     m_nTickCount = 0;
 
-    // For proper breakpoint processing
-    if (m_wEmulatorCPUBpsCount != 0)
-    {
-        g_pBoard->GetCPU()->ClearInternalTick();
-    }
+    g_pBoard->SkipBreakpoint();  // Leave the breakpoint we are at
 }
-void Emulator_Stop()
+void Emulator_Stop(EmulatorStopReason reason)
 {
+    bool okWasRunning = g_okEmulatorRunning;
     g_okEmulatorRunning = false;
+    m_EmulatorStopReason = reason;
 
     Emulator_SetTempCPUBreakpoint(0177777);
+    m_okEmulatorStepOver = false;
+
+    if (okWasRunning && reason != STOP_STEP)
+    {
+        QString message;
+        switch (reason)
+        {
+        case STOP_BREAKPOINT: message = QCoreApplication::translate("Emulator", "  Stopped at %1: breakpoint."); break;
+        case STOP_ADDRESS:    message = QCoreApplication::translate("Emulator", "  Stopped at %1: address reached."); break;
+        default:              message = QCoreApplication::translate("Emulator", "  Stopped at %1 by user."); break;
+        }
+        Global_getMainWindow()->consolePrint(message.arg(g_pBoard->GetCPU()->GetPC(), 6, 8, QLatin1Char('0')));
+    }
 
     // Set title bar text
     Global_getMainWindow()->updateWindowText();
@@ -446,6 +460,70 @@ void Emulator_Stop()
     Global_showFps(-1.0);
 
     Global_UpdateAllViews();
+}
+
+EmulatorStopReason Emulator_GetStopReason()
+{
+    return m_EmulatorStopReason;
+}
+
+static void Emulator_FrameCompleted();
+
+// Run the next frame, or the rest of the current one
+static FrameResult Emulator_RunFrame()
+{
+    if (g_pBoard->IsFrameStart())
+        Emulator_ProcessKeyEvent();
+
+    g_pBoard->SetCPUBreakpoints(m_wEmulatorCPUBpsCount > 0 ? m_EmulatorCPUBps : nullptr);
+
+    FrameResult result = g_pBoard->SystemFrame();
+    if (result == FRAME_COMPLETED)
+        Emulator_FrameCompleted();
+    return result;
+}
+
+void Emulator_StepInto()
+{
+    g_pBoard->StartStep();
+    bool okWasWaiting = false;
+    while (Emulator_RunFrame() == FRAME_COMPLETED)
+    {
+        // The interrupt may never come: don't wait for it longer than one whole frame
+        bool okWaiting = g_pBoard->GetCPU()->IsWaiting();
+        if (okWaiting && okWasWaiting)
+        {
+            g_pBoard->CancelStep();
+            break;
+        }
+        okWasWaiting = okWaiting;
+    }
+    m_EmulatorStopReason = STOP_STEP;
+}
+
+void Emulator_StepOver()
+{
+    const quint16 pc = g_pBoard->GetCPU()->GetPC();
+    quint16 memory[3];
+    int addrtype;
+    for (int i = 0; i < 3; i++)
+        memory[i] = g_pBoard->GetWordView((quint16)(pc + i * 2), true, &addrtype);
+
+    // Jumps and returns don't come back to the next instruction: use the Step Into logic
+    const quint16 instr = memory[0];
+    if ((instr & ~(quint16)077) == PI_JMP || (instr & ~(quint16)0377) == PI_BR ||
+        (instr & ~(quint16)7) == PI_RTS || instr == PI_RTI || instr == PI_RTT)
+    {
+        Emulator_StepInto();
+        return;
+    }
+
+    char strInstr[8];
+    char strArgs[32];
+    int length = DisassembleInstruction(memory, pc, strInstr, strArgs);
+    Emulator_SetTempCPUBreakpoint((quint16)(pc + length * 2));
+    m_okEmulatorStepOver = true;
+    Emulator_Start();
 }
 
 void Emulator_Reset()
@@ -703,13 +781,20 @@ void Emulator_SetTrace(quint32 dwTrace)
 
 bool Emulator_SystemFrame()
 {
-    Emulator_ProcessKeyEvent();
+    if (Emulator_RunFrame() == FRAME_COMPLETED)
+        return true;
 
-    g_pBoard->SetCPUBreakpoints(m_wEmulatorCPUBpsCount > 0 ? m_EmulatorCPUBps : nullptr);
+    // Breakpoint hit
+    if (g_pBoard->GetCPU()->GetPC() != m_wEmulatorTempCPUBreakpoint)
+        m_EmulatorStopReason = STOP_BREAKPOINT;
+    else
+        m_EmulatorStopReason = m_okEmulatorStepOver ? STOP_STEP : STOP_ADDRESS;
+    return false;
+}
 
-    if (!g_pBoard->SystemFrame())  // Breakpoint hit
-        return false;
-
+// The work to do after each completed frame
+static void Emulator_FrameCompleted()
+{
     FakeTape_Process();
 
     // Calculate frames per second
@@ -734,8 +819,6 @@ bool Emulator_SystemFrame()
 
         Global_showUptime(m_dwEmulatorUptime);
     }
-
-    return true;
 }
 
 float Emulator_GetUptime()

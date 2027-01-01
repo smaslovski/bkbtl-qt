@@ -663,7 +663,7 @@ void MainWindow::emulatorFrame()
     {
         if (!Emulator_SystemFrame())
         {
-            Emulator_Stop();  // Breakpoint hit
+            Emulator_Stop(Emulator_GetStopReason());  // Breakpoint hit
             break;
         }
         framesRun++;
