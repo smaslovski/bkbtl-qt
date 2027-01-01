@@ -5,6 +5,7 @@
 #include <QVector>
 #include "main.h"
 #include "emubase/Board.h"
+#include "breakcond.h"
 
 //////////////////////////////////////////////////////////////////////
 
@@ -38,6 +39,10 @@ enum EmulatorBreakpointType
     BREAKPOINT_READ,    // Stop after the instruction, or the interrupt, which has read the memory or the port
     BREAKPOINT_WRITE,   // The same for writing
     BREAKPOINT_ACCESS,  // Reading or writing
+    BREAKPOINT_INTERRUPT,  // Stop before the first instruction of the handler; the address is the vector
+    BREAKPOINT_EMT,     // Stop before the instruction EMT; the address is its number
+    BREAKPOINT_TRAP,    // The same for TRAP
+    BREAKPOINT_HALT,    // Stop before HALT, the address is not used
 };
 const int BREAKPOINT_ANYPAGE = -1;
 
@@ -48,14 +53,16 @@ struct EmulatorBreakpoint
     int     page;     // BK-0011M: stop only if this RAM page, 0..7, is mapped at the address; or BREAKPOINT_ANYPAGE
     bool    enabled;
     quint32 hits;     // How many times it has stopped the emulator
+    BreakCondition condition;  // Stop only if it is true; it is always true if empty
 };
 
-// Text form: [r|w|rw][page:]address[-endaddress], like 001000, 5:040000, w001000-001777.
+// Text form: [r|w|rw][page:]address[-endaddress] [if condition], like 001000, 5:040000, w001000-001777 if val=5.
+// For the events: int[vector[-endvector]], emt[number[-endnumber]], trap[...], halt; no number means any.
 // Without the end address: one instruction; for the memory one word, or one byte if the address is odd
-QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint);
+QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint, bool okCondition = true);
 bool Emulator_BreakpointFromString(const QString& text, EmulatorBreakpoint* pBreakpoint, QString* pError);  // pError is empty if the text doesn't look like a breakpoint
 
-bool Emulator_AddBreakpoint(const EmulatorBreakpoint& breakpoint);  // Returns false if it is already in the list
+bool Emulator_AddBreakpoint(const EmulatorBreakpoint& breakpoint);  // Returns false if it is already in the list; only the condition changes, if it is another one
 // These two find the breakpoints by the type and the start address; without the page, or the end address,
 // all of them with this start; return false if there are none
 bool Emulator_RemoveBreakpoint(const EmulatorBreakpoint& breakpoint);
@@ -72,16 +79,20 @@ const EmulatorBreakpoint* Emulator_FindCPUBreakpoint(quint16 address);
 bool Emulator_IsBreakpoint();  // There is an enabled breakpoint at the current PC
 void Emulator_SetTempCPUBreakpoint(quint16 address);  // Stop there once; 0177777 to cancel
 
-// What has happened at the memory breakpoint
-struct EmulatorMemoryStop
+// What has happened at the breakpoint
+struct EmulatorBreakpointStop
 {
     EmulatorBreakpoint breakpoint;
+    // Only for the memory
     quint16 instruction;  // Address of the instruction; for an interrupt, of the last one before it
     QString text;         // The disassembled instruction
     MemoryAccess access;
+    // Only for the interrupts
+    quint16 vector;
+    quint16 interruptPC;  // Where the program was
 };
-const EmulatorMemoryStop& Emulator_GetMemoryStop();  // Valid if the stop reason is STOP_MEMORY
-QString Emulator_MemoryStopToString(const EmulatorMemoryStop& stop);
+const EmulatorBreakpointStop& Emulator_GetBreakpointStop();  // Valid if the stop reason is STOP_BREAKPOINT, STOP_MEMORY, STOP_INTERRUPT
+QString Emulator_MemoryStopToString(const EmulatorBreakpointStop& stop);
 
 // Watches: addresses shown in the debug view with their values
 bool Emulator_AddWatch(quint16 address);
@@ -98,7 +109,8 @@ enum EmulatorStopReason
 {
     STOP_USER,        // Stopped with the menu, the toolbar, or by the emulator itself to load a state
     STOP_BREAKPOINT,  // Before the instruction
-    STOP_MEMORY,      // After a memory or port access, see Emulator_GetMemoryStop()
+    STOP_MEMORY,      // After a memory or port access, see Emulator_GetBreakpointStop()
+    STOP_INTERRUPT,   // Before the first instruction of the interrupt handler
     STOP_ADDRESS,     // Reached the address given to Emulator_SetTempCPUBreakpoint()
     STOP_STEP,        // Step Into or Step Over is done
 };

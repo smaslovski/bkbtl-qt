@@ -88,7 +88,7 @@ protected:
     INSTRUCTIONCALLBACK m_pInstructionCallback;  ///< Called before each instruction execution, nullptr = off
     INTERRUPTCALLBACK m_pInterruptCallback;      ///< Called when an interrupt is taken, nullptr = off
     MEMORYACCESSCALLBACK m_pAccessCallback;
-    bool        m_accessstop;       // Stop after this instruction, asked by m_pAccessCallback
+    bool        m_stoprequest;       // Stop after this instruction, asked by m_pAccessCallback or m_pInterruptCallback
     bool        m_interruptentry;   // Entering an interrupt, for m_pAccessCallback
 
 public:  // Register control
@@ -148,8 +148,8 @@ public:  // Processor control
     void        SetInterruptCallback(INTERRUPTCALLBACK callback) { m_pInterruptCallback = callback; }
     // Assign callback for memory and port access, nullptr to remove
     void        SetMemoryAccessCallback(MEMORYACCESSCALLBACK callback) { m_pAccessCallback = callback; }
-    bool        IsAccessStop() const { return m_accessstop; }  // The access callback has asked to stop
-    void        ClearAccessStop() { m_accessstop = false; }
+    bool        IsStopRequested() const { return m_stoprequest; }  // One of the callbacks has asked to stop
+    void        ClearStopRequest() { m_stoprequest = false; }
 
 public:  // Saving/loading emulator status (pImage addresses up to 32 bytes)
     void        SaveToImage(uint8_t* pImage);

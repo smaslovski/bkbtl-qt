@@ -295,6 +295,12 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
             "  brXXXXXX, bwXXXXXX, brwXXXXXX  Stop after reading, writing, or both at address XXXXXX:\r\n"
             "             a word or a port, for an odd address a byte\r\n"
+            "  bint, bintXXX      Stop at the handler of any interrupt, of the interrupt with vector XXX\r\n"
+            "  bemt, bemtXXX, btrap, btrapXXX, bhalt  Stop before instruction EMT, TRAP, HALT; XXX is its number\r\n"
+            "  b... if CONDITION  Stop only if the condition is true: b1000 if r0=5 and @(r1+2)<>0\r\n"
+            "             Numbers are octal; r0..r7 sp pc ps n z v c; @X is the word at address X, b@X is the byte;\r\n"
+            "             val is the value read or written, the vector, the EMT number; old is the value before\r\n"
+            "             writing; addr is the address; = <> < > <= >= + - & (bits) and or not ( )\r\n"
             "  bd, be     Disable, enable all breakpoints\r\n"
             "  bdXXXXXX, beXXXXXX  Disable, enable breakpoint at address XXXXXX\r\n"
             "             All of these take a range too: bw1000-1777; bc, bd, be take br, bw, brw as r, w, rw: bcw1000\r\n"
@@ -833,7 +839,7 @@ void QConsoleView::cmdPrintAllBreakpoints(const ConsoleCommandParams &)
 void QConsoleView::cmdRemoveBreakpoint(const ConsoleCommandParams & params)
 {
     if (!Emulator_RemoveBreakpoint(params.paramBreakpoint))
-        this->print(tr("  No breakpoint at %1.\r\n").arg(Emulator_BreakpointToString(params.paramBreakpoint)));
+        this->print(tr("  No breakpoint at %1.\r\n").arg(Emulator_BreakpointToString(params.paramBreakpoint, false)));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -849,7 +855,7 @@ void QConsoleView::cmdEnableBreakpoint(const ConsoleCommandParams & params)
 {
     bool enable = params.commandText.startsWith("be");
     if (!Emulator_EnableBreakpoint(params.paramBreakpoint, enable))
-        this->print(tr("  No breakpoint at %1.\r\n").arg(Emulator_BreakpointToString(params.paramBreakpoint)));
+        this->print(tr("  No breakpoint at %1.\r\n").arg(Emulator_BreakpointToString(params.paramBreakpoint, false)));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -1198,7 +1204,7 @@ void QConsoleView::execConsoleCommand(const QString &command)
     ConsoleCommandParams params;
     params.commandText = command;
     params.paramReg1 = -1;
-    params.paramBreakpoint = { BREAKPOINT_EXEC, 0, 0, BREAKPOINT_ANYPAGE, true, 0 };
+    params.paramBreakpoint = { BREAKPOINT_EXEC, 0, 0, BREAKPOINT_ANYPAGE, true, 0, BreakCondition() };
     params.paramOct1 = 0;
     params.paramOct2 = 0;
 

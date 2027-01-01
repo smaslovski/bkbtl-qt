@@ -161,7 +161,9 @@ typedef void (CALLBACK* INSTRUCTIONCALLBACK)(const CProcessor* pProc, uint16_t a
 //              pProc->GetPC() / GetPSW() are the handler address and PSW
 //   oldPc      PC where the interrupt appeared: the address of the code that was interrupted
 //   vector     Interrupt vector address
-typedef void (CALLBACK* INTERRUPTCALLBACK)(const CProcessor* pProc, uint16_t oldPc, uint16_t vector);
+// Output:
+//   result     true to stop before the first instruction of the handler
+typedef bool (CALLBACK* INTERRUPTCALLBACK)(const CProcessor* pProc, uint16_t oldPc, uint16_t vector);
 
 // Breakpoint callback
 //   Called before each instruction while running, not stepping
@@ -198,7 +200,7 @@ enum FrameResult
 {
     FRAME_COMPLETED,
     FRAME_BREAKPOINT,  // Before the instruction, the breakpoint callback has asked to stop
-    FRAME_ACCESS,      // After the instruction, the memory access callback has asked to stop
+    FRAME_EVENT,       // After the instruction or the interrupt, the memory access or the interrupt callback has asked to stop
     FRAME_STEP,        // After the instruction requested with StartStep()
 };
 

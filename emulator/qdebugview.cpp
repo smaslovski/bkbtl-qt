@@ -636,11 +636,17 @@ int QDebugBreakpointsCtrl::lineCount() const
     return 1 + Emulator_GetBreakpoints().size();  // With the header line
 }
 
+// The condition can be too long for the panel, only show that there is one
+static QString GetBreakpointText(const EmulatorBreakpoint& bp)
+{
+    return Emulator_BreakpointToString(bp, false) + (bp.condition.isEmpty() ? "" : " if");
+}
+
 int QDebugBreakpointsCtrl::textWidth()
 {
     int width = 8;
     for (const EmulatorBreakpoint& bp : Emulator_GetBreakpoints())
-        width = qMax(width, Emulator_BreakpointToString(bp).length());
+        width = qMax(width, GetBreakpointText(bp).length());
     return width;
 }
 
@@ -664,7 +670,7 @@ void QDebugBreakpointsCtrl::paintEvent(QPaintEvent * /*event*/)
     for (const EmulatorBreakpoint& bp : Emulator_GetBreakpoints())
     {
         painter.setPen(palette().color(bp.enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Text));
-        painter.drawText(x, y, Emulator_BreakpointToString(bp).rightJustified(textWidth()));
+        painter.drawText(x, y, GetBreakpointText(bp).rightJustified(textWidth()));
         y += cyLine;
     }
 }

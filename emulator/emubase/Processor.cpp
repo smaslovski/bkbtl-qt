@@ -173,7 +173,7 @@ CProcessor::CProcessor(CMotherboard* pBoard)
     m_pInstructionCallback = nullptr;
     m_pInterruptCallback = nullptr;
     m_pAccessCallback = nullptr;
-    m_accessstop = m_interruptentry = false;
+    m_stoprequest = m_interruptentry = false;
     ::memset(m_R, 0, sizeof(m_R));
     m_psw = 0340;
     m_okStopped = true;
@@ -425,8 +425,9 @@ void CProcessor::Execute()
                 m_okDoubleHangupArmed = false;  // Entry completed without a further fault
 
                 // The interrupt is taken when the new PC/PSW were loaded; on a bus fault it was not
-                if (m_pInterruptCallback != nullptr && !m_RPLYrq && !m_RPL2rq)
-                    m_pInterruptCallback(this, oldPc, intrVector);
+                if (m_pInterruptCallback != nullptr && !m_RPLYrq && !m_RPL2rq &&
+                        (*m_pInterruptCallback)(this, oldPc, intrVector))
+                    m_stoprequest = true;
             }
 
             // The processor polls the interrupts with the new PSW, before the first instruction of the handler.
@@ -551,7 +552,7 @@ uint16_t CProcessor::AccessMemory(uint16_t address, uint16_t value, bool okWrite
         return value;
 
     if ((*m_pAccessCallback)(this, access))
-        m_accessstop = true;
+        m_stoprequest = true;
     return value;
 }
 
