@@ -7,6 +7,7 @@
 #include "mainwindow.h"
 #include "qdisasmview.h"
 #include "Emulator.h"
+#include "analysis.h"
 #include "emubase/Emubase.h"
 
 
@@ -510,7 +511,6 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
     int cyLine = fontmetrics.lineSpacing();
     m_cxDisasmBreakpointZone = cxChar * 2;
     m_cyDisasmLine = cyLine;
-    int xHint = HINT_CHARPOS * cxChar;
     QColor colorBackground = palette().color(QPalette::Base);
     QColor colorText = palette().color(QPalette::Text);
     QColor colorPrev = Common_GetColorShifted(palette(), COLOR_PREVIOUS);
@@ -533,7 +533,7 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
     if (m_SubtitleItems.isEmpty())  //NOTE: Subtitles can move lines down
     {
         int yCurrent = DISASMVIEW_ROWS_BEFORE_PC * cyLine + fontmetrics.descent();
-        painter.fillRect(0, yCurrent, xHint, cyLine, colorWindow);
+        painter.fillRect(0, yCurrent, HINT_CHARPOS * cxChar, cyLine, colorWindow);
     }
 
     int y = cyLine;
@@ -594,12 +594,23 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
         }
 
         int posAfterArgs = 30;
+        int xLabel = HINT_CHARPOS * cxChar;  // The label of this line and the hints
+        const QString label = Labels_Find(address);
         if ((lineitem.type & (LINETYPE_DATA | LINETYPE_INSTR)) != 0)
         {
             painter.setPen(colorText);
             painter.drawText(21 * cxChar, y, lineitem.strInstr);
             painter.drawText(29 * cxChar, y, lineitem.strArg);
             posAfterArgs += (int)strlen(lineitem.strArg);
+            const QString names = Labels_FindInText(lineitem.strArg);
+            if (!names.isEmpty())
+            {
+                painter.setPen(colorSubtitle);
+                painter.drawText(posAfterArgs * cxChar, y, "; " + names);
+                painter.setPen(colorText);
+                posAfterArgs += 3 + names.length();
+                xLabel = qMax(xLabel, posAfterArgs * cxChar);
+            }
         }
 
         if ((lineitem.type & LINETYPE_SUBTITLE) != 0 && (lineitem.type & (LINETYPE_DATA | LINETYPE_INSTR)) != 0 &&
@@ -632,6 +643,7 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
 
             if (address == proccurrent)
             {
+                const int xHint = xLabel + (label.isEmpty() ? 0 : (label.length() + 2) * cxChar);  // After the label
                 int hintLines = m_Hint.count > 0 ? m_Hint.count : 1;
                 int cyHint = cyLine * hintLines;
                 int cxHint = 0;  // Width of the longest hint line
@@ -653,6 +665,13 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
                     painter.setPen(colorText);
                 }
             }
+        }
+
+        if (!label.isEmpty())
+        {
+            painter.setPen(colorSubtitle);
+            painter.drawText(xLabel, y, label + ":");
+            painter.setPen(colorText);
         }
 
         y += cyLine;

@@ -297,6 +297,8 @@ public:  // Memory
     uint16_t GetWordView(uint16_t address, bool okExec, int* pAddrType) const;
     // Read word from port for debugger
     uint16_t GetPortView(uint16_t address) const;
+    // Get the place in RAM (from its very beginning, with all the pages) or in ROM; the address type is as for GetWordView()
+    uint32_t GetMemoryOffset(uint16_t address, int* pAddrType) const;
     // Read SEL register
     uint16_t GetSelRegister() const { return m_Port177716; }
     // Get palette number 0..15 (BK0011 only)

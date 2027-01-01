@@ -2,6 +2,7 @@
 #define QCONSOLEVIEW_H
 
 #include "Emulator.h"
+#include "analysis.h"
 #include <QWidget>
 #include <QStringList>
 #include "Common.h"
@@ -17,6 +18,7 @@ struct ConsoleCommandParams
     QString     commandText;
     int         paramReg1;
     EmulatorBreakpoint paramBreakpoint;
+    QString     paramText;  // The rest of the command
     quint16     paramOct1, paramOct2;
 };
 
@@ -62,6 +64,9 @@ protected:
 
 private:
     static bool matchCommand(const QString &command, const char *pattern, ConsoleCommandParams &params, QString &error);
+    bool parseMemoryRange(const QString &text, bool okCondition, EmulatorBreakpoint &range);  // Prints the message if it is wrong
+    void printPlaces(const QVector<MemoryPlace> &places);
+    bool replaceLabels(QString &command);
 
     QTextEdit *m_log;
     QLabel *m_prompt;
@@ -119,6 +124,19 @@ public:
     void cmdStepOver(const ConsoleCommandParams& params);
     void cmdStepOut(const ConsoleCommandParams& params);
     void cmdPrintCallStack(const ConsoleCommandParams& params);
+    void cmdSearchNumbers(const ConsoleCommandParams& params);  // f, fb
+    void cmdSearchText(const ConsoleCommandParams& params);
+    void cmdTakeSnapshot(const ConsoleCommandParams& params);
+    void cmdCompareMemory(const ConsoleCommandParams& params);  // mc, mcb, mn, mnb
+    void cmdStartCoverage(const ConsoleCommandParams& params);
+    void cmdStopCoverage(const ConsoleCommandParams& params);
+    void cmdPrintCoverage(const ConsoleCommandParams& params);  // v, vr, vw, vn
+    void cmdSetLabel(const ConsoleCommandParams& params);
+    void cmdPrintAllLabels(const ConsoleCommandParams& params);
+    void cmdRemoveLabel(const ConsoleCommandParams& params);
+    void cmdRemoveAllLabels(const ConsoleCommandParams& params);
+    void cmdSaveLabels(const ConsoleCommandParams& params);
+    void cmdLoadLabels(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtAddress(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtPC(const ConsoleCommandParams& params);
     void cmdAssembleAtAddress(const ConsoleCommandParams& params);

@@ -15,6 +15,7 @@ SOURCES += main.cpp \
     emubase/SoundAY.cpp \
     Emulator.cpp \
     breakcond.cpp \
+    analysis.cpp \
     qscreen.cpp \
     qkeyboardview.cpp \
     qdebugview.cpp \
@@ -41,6 +42,7 @@ HEADERS += mainwindow.h \
     emubase/Board.h \
     Emulator.h \
     breakcond.h \
+    analysis.h \
     main.h \
     qscreen.h \
     qkeyboardview.h \

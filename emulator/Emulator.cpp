@@ -22,6 +22,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include <QTime>
 #include <QFile>
 #include <QRegularExpression>
+#include "analysis.h"
 
 
 //////////////////////////////////////////////////////////////////////
@@ -530,7 +531,7 @@ static FrameResult Emulator_RunFrame()
     bool okMemory = false;
     for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
         okMemory = okMemory || (Emulator_IsMemoryBreakpoint(bp) && bp.enabled);
-    g_pBoard->SetMemoryAccessCallback(okMemory && !m_okEmulatorStepInto ? Emulator_MemoryAccess_Callback : nullptr);
+    g_pBoard->SetMemoryAccessCallback((okMemory && !m_okEmulatorStepInto) || Analysis_IsCoverageOn() ? Emulator_MemoryAccess_Callback : nullptr);
 
     FrameResult result = g_pBoard->SystemFrame();
     if (result == FRAME_EVENT)
@@ -867,6 +868,10 @@ static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* pProc, uint1
 // Called after each memory or port access of the program; returns true to stop after the instruction
 static bool CALLBACK Emulator_MemoryAccess_Callback(const CProcessor* pProc, const MemoryAccess& access)
 {
+    Analysis_CoverAccess(access);
+    if (m_okEmulatorStepInto)
+        return false;
+
     // One stop for an instruction; if it has read and then written, show the writing
     if (pProc->IsStopRequested() && (m_EmulatorEventReason != STOP_MEMORY || m_EmulatorBreakpointStop.access.okWrite || !access.okWrite))
         return true;
@@ -1082,6 +1087,8 @@ void CALLBACK Emulator_Instruction_Callback(const CProcessor* pProc, uint16_t ad
     record.words[2] = g_pBoard->GetWordView((quint16)(address + 2 * 2), true, &addrtype);
     record.psw = pProc->GetPSW();
     record.interrupt = false;
+
+    Analysis_CoverInstruction(address);
 
     Emulator_FinishNewCall(pProc, address, pProc->GetSP());
     Emulator_DropCalls(pProc->GetSP());

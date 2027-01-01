@@ -2,6 +2,7 @@
 #include "qconsoleview.h"
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QVector>
 #include <QKeyEvent>
 #include <QLabel>
@@ -269,10 +270,17 @@ int QConsoleView::printDisassemble(quint16 address, bool okOneInstr, bool okShor
             if (index + length > nWindowSize)
                 break;
             if (okShort)
-                _snprintf(buffer, 64, "  %s  %-7s %s\r\n", bufaddr, instr, args);
+                _snprintf(buffer, 64, "%s  %-7s %s", bufaddr, instr, args);
             else
-                _snprintf(buffer, 64, "  %s  %s  %-7s %s\r\n", bufaddr, bufvalue, instr, args);
-            this->print(buffer);
+                _snprintf(buffer, 64, "%s  %s  %-7s %s", bufaddr, bufvalue, instr, args);
+            QString line = QString::fromLatin1(buffer).trimmed();
+            const QString label = Labels_Find(address);
+            if (!label.isEmpty())
+                this->printLine("  " + label + ":");
+            const QString names = Labels_FindInText(args);
+            if (!names.isEmpty())
+                line = line.leftJustified(okShort ? 36 : 44) + "  ; " + names;
+            this->printLine("  " + line);
         }
         length--;
         address += 2;
@@ -308,6 +316,9 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  c          Clear console log\r\n"
             "  d          Disassemble from PC; use D for short format\r\n"
             "  dXXXXXX    Disassemble from address XXXXXX\r\n"
+            "  f XXXXXX XXXXXX ...   Find the words in the memory; fb is for bytes; ? is any word or byte\r\n"
+            "             f 12737 ? 177716 in 1000-37777 looks only in this range\r\n"
+            "  ft TEXT    Find the text in the memory\r\n"
             "  g          Go; free run\r\n"
             "  gXXXXXX    Go; run the processor until a breakpoint at address XXXXXX\r\n"
             "  h          Enter hex words to the memory from where the last input ended; hb for bytes\r\n"
@@ -315,11 +326,20 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "             If the address of words starts with b, put a space or 0 before it: h b100\r\n"
             "             Values are separated by spaces or commas, Esc or an empty line to exit\r\n"
             "  k          Show the call stack: subroutines and interrupts, the current one is the first\r\n"
+            "  l          List the labels: names of the addresses\r\n"
+            "  lXXXXXX NAME  Set the label at address XXXXXX; the disassembler shows it\r\n"
+            "             All the other commands take .NAME instead of the address: b.NAME\r\n"
+            "  lc         Remove all labels; lcXXXXXX or lc NAME removes one\r\n"
+            "  lw FILE, lr FILE  Save the labels to the file, read them from the file\r\n"
             "  m          Memory dump at current address\r\n"
             "  mXXXXXX    Memory dump at address XXXXXX\r\n"
             "  mXXXXXX YYYYYY  Set memory value at address XXXXXX\r\n"
             "  mo         Type MO<Enter> (BASIC) or P M<Enter> (FOCAL) to exit to Monitor\r\n"
             "  mrN        Memory dump at the address in register N; N=0..7\r\n"
+            "  ms         Take a snapshot of RAM, to compare with it\r\n"
+            "  mc, mcb    Show the words, the bytes changed since the snapshot\r\n"
+            "             mc 1000-37777 if val=old-1 looks for this condition in this range\r\n"
+            "  mn, mnb    The same, then look only at the found ones and take a new snapshot\r\n"
             "  o          Enter octal words to the memory from where the last input ended; ob for bytes\r\n"
             "  oXXXXXX    Enter octal words from address XXXXXX; obXXXXXX for bytes.\r\n"
             "             Values are separated by spaces or commas, Esc or an empty line to exit\r\n"
@@ -336,6 +356,9 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
 #endif
             "  u          Save a memory dump to file memdump.bin\r\n"
             "  uXXXXXX YYYYYY  Save a memory fragment to file memdump.bin\r\n"
+            "  v+, v-     Start (from scratch), stop the recording of what the program executes, reads, writes\r\n"
+            "  v, vr, vw  Show what was executed, read, written; v1000-37777 is for this range\r\n"
+            "  vn         Show what was executed for the first time since the last vn\r\n"
             "  w          List the watches\r\n"
             "  wXXXXXX    Set watch at address XXXXXX\r\n"
             "  wc         Remove all watches\r\n"
@@ -472,13 +495,274 @@ void QConsoleView::cmdPrintCallStack(const ConsoleCommandParams &)
             break;
         }
         const EmulatorCall& call = calls.at(i);
+        const QString label = Labels_Find(call.address);
+        const QString name = label.isEmpty() ? label : "  ; " + label;
         if (call.interrupt)
             this->printLine(QString::asprintf("  %06ho  INT %03ho %s ", call.address, call.vector, Emulator_GetInterruptName(call.vector))
-                    + tr("at %1").arg(call.caller, 6, 8, QLatin1Char('0')));
+                    + tr("at %1").arg(call.caller, 6, 8, QLatin1Char('0')) + name);
         else
             this->printLine(QString::asprintf("  %06ho  ", call.address)
-                    + tr("called from %1, return to %2").arg(call.caller, 6, 8, QLatin1Char('0')).arg(call.returnAddress, 6, 8, QLatin1Char('0')));
+                    + tr("called from %1, return to %2").arg(call.caller, 6, 8, QLatin1Char('0')).arg(call.returnAddress, 6, 8, QLatin1Char('0')) + name);
     }
+}
+
+//////////////////////////////////////////////////////////////////////
+// Analysis
+
+static bool parseNumber(const QString &text, int base, uint max, uint *value);
+
+static QStringList splitWords(const QString &text)
+{
+    const QString words = text.simplified();
+    return words.isEmpty() ? QStringList() : words.split(' ');
+}
+
+const int ANALYSIS_MAXLINES = 100;  // In the output of these commands
+
+// Range of the memory in the same form as for the breakpoints, with or without the condition; no range means the whole memory
+bool QConsoleView::parseMemoryRange(const QString &text, bool okCondition, EmulatorBreakpoint &range)
+{
+    QString item = text.trimmed();
+    if (item.isEmpty() || item.startsWith("if"))
+        item = "0-177777 " + item;
+    QString error;
+    if (!item[0].isDigit() || !Emulator_BreakpointFromString("w" + item, &range, &error) || (!okCondition && !range.condition.isEmpty()))
+    {
+        this->print(error.isEmpty() ? MESSAGE_UNKNOWN_COMMAND : "  " + error + "\r\n");
+        return false;
+    }
+    if (range.page != BREAKPOINT_ANYPAGE && (g_pBoard->GetConfiguration() & BK_COPT_BK0011) == 0)
+    {
+        this->print(tr("  Only BK-0011M has the memory pages.\r\n"));
+        return false;
+    }
+    return true;
+}
+
+void QConsoleView::printPlaces(const QVector<MemoryPlace> &places)
+{
+    for (int i = 0; i < places.size() && i < ANALYSIS_MAXLINES; i++)
+    {
+        const QString label = Labels_Find(places.at(i).address);
+        this->printLine("  " + Analysis_PlaceToString(places.at(i)).rightJustified(8)
+                + (label.isEmpty() || places.at(i).page != BREAKPOINT_ANYPAGE ? "" : "  ; " + label));
+    }
+    if (places.size() > ANALYSIS_MAXLINES)
+        this->print(tr("  ... and %1 more\r\n").arg(places.size() - ANALYSIS_MAXLINES));
+    if (places.isEmpty())
+        this->print(tr("  Not found.\r\n"));
+}
+
+void QConsoleView::cmdSearchNumbers(const ConsoleCommandParams & params)
+{
+    const bool okBytes = params.commandText.startsWith("fb");
+    const int in = params.paramText.indexOf(QRegularExpression("\\bin\\b"));
+    EmulatorBreakpoint range;
+    if (!parseMemoryRange(in < 0 ? QString() : params.paramText.mid(in + 2), false, range))
+        return;
+
+    QVector<int> bytes;
+    const QStringList items = splitWords(params.paramText.left(in).replace(',', ' '));
+    for (const QString& item : items)
+    {
+        uint value = 0;
+        const bool okAny = (item == "?");
+        if (!okAny && !parseNumber(item, 8, okBytes ? 0xff : 0xffff, &value))
+        {
+            this->print(tr("  Invalid value: %1, %2 expected.\r\n").arg(item, okBytes ? tr("octal 0..377") : tr("octal 0..177777")));
+            return;
+        }
+        bytes.append(okAny ? SEARCH_ANY : (int)(value & 0xff));
+        if (!okBytes)
+            bytes.append(okAny ? SEARCH_ANY : (int)(value >> 8));
+    }
+    if (bytes.isEmpty())
+        this->print(MESSAGE_UNKNOWN_COMMAND);
+    else
+        printPlaces(Analysis_Search(bytes, !okBytes, { range.page, range.address, range.endAddress }));
+}
+
+void QConsoleView::cmdSearchText(const ConsoleCommandParams & params)
+{
+    const QString text = params.paramText.startsWith(' ') ? params.paramText.mid(1) : params.paramText;
+    QVector<int> bytes;
+    for (const QChar ch : text)
+    {
+        int code = 32;
+        while (code < 256 && (code == 127 || (code >= 128 && code < 160) || Translate_BK_Unicode((quint8)code) != ch.unicode())) code++;
+        if (code == 256)
+        {
+            this->print(tr("  BK has no such character: %1\r\n").arg(ch));
+            return;
+        }
+        bytes.append(code);
+    }
+    if (bytes.isEmpty())
+        this->print(MESSAGE_UNKNOWN_COMMAND);
+    else
+        printPlaces(Analysis_Search(bytes, false, MEMORYRANGE_ALL));
+}
+
+void QConsoleView::cmdTakeSnapshot(const ConsoleCommandParams &)
+{
+    Analysis_TakeSnapshot();
+}
+
+void QConsoleView::cmdCompareMemory(const ConsoleCommandParams & params)
+{
+    if (!Analysis_HasSnapshot())
+    {
+        this->print(tr("  There is no snapshot, use ms first.\r\n"));
+        return;
+    }
+    const bool okNarrow = params.commandText.startsWith("mn");
+    const bool okBytes = params.commandText.length() > 2 && params.commandText[2] == 'b';
+    EmulatorBreakpoint range;
+    if (!parseMemoryRange(params.paramText, true, range))
+        return;
+
+    const QVector<MemoryChange> changes = Analysis_Compare(okBytes, { range.page, range.address, range.endAddress }, range.condition, okNarrow);
+    const int width = okBytes ? 3 : 6;
+    for (int i = 0; i < changes.size() && i < ANALYSIS_MAXLINES; i++)
+    {
+        const MemoryChange& change = changes.at(i);
+        this->printLine(QString("  %1  %2 -> %3").arg(Analysis_PlaceToString(change.place).rightJustified(8))
+                .arg(change.oldValue, width, 8, QLatin1Char('0')).arg(change.value, width, 8, QLatin1Char('0')));
+    }
+    if (changes.size() > ANALYSIS_MAXLINES)
+        this->print(tr("  ... and %1 more\r\n").arg(changes.size() - ANALYSIS_MAXLINES));
+    if (changes.isEmpty())
+        this->print(tr("  Not found.\r\n"));
+}
+
+void QConsoleView::cmdStartCoverage(const ConsoleCommandParams &)
+{
+    Analysis_StartCoverage();
+}
+void QConsoleView::cmdStopCoverage(const ConsoleCommandParams &)
+{
+    Analysis_StopCoverage();
+}
+
+void QConsoleView::cmdPrintCoverage(const ConsoleCommandParams & params)
+{
+    if (!Analysis_HasCoverage())
+    {
+        this->print(tr("  Nothing is recorded, use v+ first.\r\n"));
+        return;
+    }
+    EmulatorBreakpoint range;
+    if (!parseMemoryRange(params.paramText, false, range))
+        return;
+    const QString& command = params.commandText;
+    const CoverageType type = command.startsWith("vr") ? COVERAGE_READ : command.startsWith("vw") ? COVERAGE_WRITE :
+            command.startsWith("vn") ? COVERAGE_NEW : COVERAGE_EXEC;
+
+    const QVector<MemoryRange> ranges = Analysis_GetCoverage(type, { range.page, range.address, range.endAddress });
+    int size = 0;
+    for (int i = 0; i < ranges.size(); i++)
+    {
+        const MemoryRange& item = ranges.at(i);
+        size += item.endAddress - item.address + 1;
+        if (i < ANALYSIS_MAXLINES)
+            this->printLine("  " + Analysis_PlaceToString({ item.page, item.address }).rightJustified(8)
+                    + QString("-%1").arg(item.endAddress, 6, 8, QLatin1Char('0')));
+    }
+    if (ranges.size() > ANALYSIS_MAXLINES)
+        this->print(tr("  ... and %1 more\r\n").arg(ranges.size() - ANALYSIS_MAXLINES));
+    this->print(tr("  Total: %1 bytes (decimal)\r\n").arg(size));
+    if (type == COVERAGE_NEW)
+        Analysis_ForgetNewCoverage();
+}
+
+// Place of a label: [page:]address; returns false if it is wrong, with the message
+static bool parseLabelPlace(const QString &text, MemoryPlace &place, QString &error)
+{
+    EmulatorBreakpoint bp;
+    if (text.isEmpty() || !text[0].isDigit() || text.contains('-') || !Emulator_BreakpointFromString(text, &bp, &error) || !bp.condition.isEmpty())
+        return false;
+    place = { bp.page, bp.address };
+    return true;
+}
+
+void QConsoleView::cmdSetLabel(const ConsoleCommandParams & params)
+{
+    const QStringList items = splitWords(params.paramText);
+    MemoryPlace place;
+    QString error;
+    if (items.size() != 2 || !parseLabelPlace(items[0], place, error))
+    {
+        this->print(error.isEmpty() ? MESSAGE_UNKNOWN_COMMAND : "  " + error + "\r\n");
+        return;
+    }
+    if (!Labels_IsValidName(items[1]))
+    {
+        this->print(tr("  Invalid name: %1, only letters, digits, _ and $ are allowed, a letter first, 31 at most.\r\n").arg(items[1]));
+        return;
+    }
+    Labels_Set(place, items[1]);
+    Global_RedrawDisasmView();
+}
+
+void QConsoleView::cmdPrintAllLabels(const ConsoleCommandParams &)
+{
+    const QVector<MemoryLabel> labels = Labels_GetAll();
+    if (labels.isEmpty())
+        this->print(tr("  No labels.\r\n"));
+    for (const MemoryLabel& label : labels)
+    {
+        // Without the page of the current mapping: the label doesn't have it
+        const QString address = QString("%1").arg(label.place.address, 6, 8, QLatin1Char('0'));
+        const QString text = label.place.page == BREAKPOINT_ANYPAGE ? address : QString("%1:%2").arg(label.place.page).arg(address);
+        this->printLine("  " + text.rightJustified(8) + "  " + label.name);
+    }
+}
+
+void QConsoleView::cmdRemoveLabel(const ConsoleCommandParams & params)
+{
+    const QString text = params.paramText.trimmed();
+    MemoryPlace place;
+    QString error;
+    const bool okPlace = parseLabelPlace(text, place, error) || Labels_FindByName(text, &place);
+    if (!error.isEmpty())
+        this->print("  " + error + "\r\n");
+    else if (!okPlace || !Labels_Remove(place))
+        this->print(tr("  No label: %1\r\n").arg(text));
+    Global_RedrawDisasmView();
+}
+
+void QConsoleView::cmdRemoveAllLabels(const ConsoleCommandParams &)
+{
+    Labels_Clear();
+    Global_RedrawDisasmView();
+}
+
+void QConsoleView::cmdSaveLabels(const ConsoleCommandParams & params)
+{
+    const QString fileName = params.paramText.trimmed();
+    if (fileName.isEmpty())
+        this->print(MESSAGE_UNKNOWN_COMMAND);
+    else if (Labels_Save(fileName))
+        this->print(tr("  Labels are saved to %1\r\n").arg(QFileInfo(fileName).absoluteFilePath()));
+    else
+        this->print(tr("  Failed to write %1\r\n").arg(QFileInfo(fileName).absoluteFilePath()));
+}
+
+void QConsoleView::cmdLoadLabels(const ConsoleCommandParams & params)
+{
+    const QString fileName = params.paramText.trimmed();
+    if (fileName.isEmpty())
+    {
+        this->print(MESSAGE_UNKNOWN_COMMAND);
+        return;
+    }
+    int wrongLines;
+    const int count = Labels_Load(fileName, &wrongLines);
+    if (count < 0)
+        this->print(tr("  Failed to read %1\r\n").arg(QFileInfo(fileName).absoluteFilePath()));
+    else
+        this->print(tr("  Labels: %1, lines not understood: %2\r\n").arg(count).arg(wrongLines));
+    Global_RedrawDisasmView();
 }
 
 void QConsoleView::cmdPrintDisassembleAtAddress(const ConsoleCommandParams & params)
@@ -988,7 +1272,7 @@ typedef void(QConsoleView::* CONSOLE_COMMAND_CALLBACK)(const ConsoleCommandParam
 
 struct ConsoleCommandStruct
 {
-    LPCTSTR pattern;  // %d is a register number, %b is a breakpoint up to the end of the command, %ho is an octal value, %hx is a hex value; see matchCommand()
+    LPCTSTR pattern;  // %d is a register number, %b is a breakpoint and %s is any text up to the end of the command, %ho is an octal value, %hx is a hex value; see matchCommand()
     CONSOLE_COMMAND_CALLBACK callback;
 }
 static ConsoleCommands[] =
@@ -1007,6 +1291,26 @@ static ConsoleCommands[] =
     { _T("so"), &QConsoleView::cmdStepOver },
     { _T("sr"), &QConsoleView::cmdStepOut },
     { _T("k"), &QConsoleView::cmdPrintCallStack },
+    { _T("fb%s"), &QConsoleView::cmdSearchNumbers },
+    { _T("ft%s"), &QConsoleView::cmdSearchText },
+    { _T("f%s"), &QConsoleView::cmdSearchNumbers },
+    { _T("ms"), &QConsoleView::cmdTakeSnapshot },
+    { _T("mcb%s"), &QConsoleView::cmdCompareMemory },
+    { _T("mc%s"), &QConsoleView::cmdCompareMemory },
+    { _T("mnb%s"), &QConsoleView::cmdCompareMemory },
+    { _T("mn%s"), &QConsoleView::cmdCompareMemory },
+    { _T("v+"), &QConsoleView::cmdStartCoverage },
+    { _T("v-"), &QConsoleView::cmdStopCoverage },
+    { _T("vr%s"), &QConsoleView::cmdPrintCoverage },
+    { _T("vw%s"), &QConsoleView::cmdPrintCoverage },
+    { _T("vn%s"), &QConsoleView::cmdPrintCoverage },
+    { _T("v%s"), &QConsoleView::cmdPrintCoverage },
+    { _T("l"), &QConsoleView::cmdPrintAllLabels },
+    { _T("lc"), &QConsoleView::cmdRemoveAllLabels },
+    { _T("lc%s"), &QConsoleView::cmdRemoveLabel },
+    { _T("lw %s"), &QConsoleView::cmdSaveLabels },
+    { _T("lr %s"), &QConsoleView::cmdLoadLabels },
+    { _T("l%s"), &QConsoleView::cmdSetLabel },
     { _T("d%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
     { _T("D%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
     { _T("d"), &QConsoleView::cmdPrintDisassembleAtPC },
@@ -1180,6 +1484,11 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
             continue;
         }
 
+        if (pattern[1] == 's')
+        {
+            params.paramText = command.mid(pos);
+            return true;
+        }
         if (pattern[1] == 'b')
         {
             QString message;
@@ -1231,14 +1540,43 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
     return pos == command.length();
 }
 
-void QConsoleView::execConsoleCommand(const QString &command)
+// Replace the names, like .START in "b .START", with the addresses. Returns false if there is no such label
+bool QConsoleView::replaceLabels(QString &command)
+{
+    if (command.startsWith("l") || command.startsWith("ft"))
+        return true;  // File names and texts
+
+    static const QRegularExpression regex("\\.([\\p{L}_$][\\p{L}\\d_$]*)");
+    static const QRegularExpression regexBreakpoint("^b[cde]?(r|w|rw)?\\s*$");
+    QRegularExpressionMatch match;
+    while ((match = regex.match(command)).hasMatch())
+    {
+        MemoryPlace place;
+        if (!Labels_FindByName(match.captured(1), &place))
+        {
+            this->print(tr("  No label: %1\r\n").arg(match.captured(1)));
+            return false;
+        }
+        QString address = QString("%1").arg(place.address, 6, 8, QLatin1Char('0'));
+        if (place.page != BREAKPOINT_ANYPAGE && regexBreakpoint.match(command.left(match.capturedStart())).hasMatch())
+            address = QString("%1:%2").arg(place.page).arg(address);  // Only the breakpoints have the page
+        command.replace(match.capturedStart(), match.capturedLength(), address);
+    }
+    return true;
+}
+
+void QConsoleView::execConsoleCommand(const QString &text)
 {
     m_historyPos = -1;  // Also covers the commands put by toolbar and menu
-    if (command.isNull() || command.isEmpty()) return;  // Nothing to do
+    if (text.isEmpty()) return;  // Nothing to do
 
     // Echo command to the log
     this->printConsolePrompt();
-    this->printLine(command);
+    this->printLine(text);
+
+    QString command = text;
+    if (!replaceLabels(command))
+        return;
 
     ConsoleCommandParams params;
     params.commandText = command;

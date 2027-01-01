@@ -704,6 +704,15 @@ uint16_t CMotherboard::GetWordView(uint16_t address, bool okExec, int* pAddrType
     return 0;
 }
 
+uint32_t CMotherboard::GetMemoryOffset(uint16_t address, int* pAddrType) const
+{
+    uint16_t offset = 0;
+    *pAddrType = TranslateAddress(address, false, &offset);
+    if ((*pAddrType & ADDRTYPE_MASK) == ADDRTYPE_RAM)
+        return (static_cast<uint32_t>(*pAddrType & ADDRTYPE_RAMMASK) << 14) + offset;
+    return offset;
+}
+
 uint16_t CMotherboard::GetWord(uint16_t address, bool okExec)
 {
     uint16_t offset;
