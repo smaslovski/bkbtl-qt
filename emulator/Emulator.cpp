@@ -489,8 +489,9 @@ void Emulator_StepInto()
     bool okWasWaiting = false;
     while (Emulator_RunFrame() == FRAME_COMPLETED)
     {
-        // The interrupt may never come: don't wait for it longer than one whole frame
-        bool okWaiting = g_pBoard->GetCPU()->IsWaiting();
+        // The interrupt may never come, or the interrupts may never end: don't wait longer than one whole frame
+        const CProcessor* pProc = g_pBoard->GetCPU();
+        bool okWaiting = pProc->IsWaiting() || pProc->IsInterruptRow();
         if (okWaiting && okWasWaiting)
         {
             g_pBoard->CancelStep();

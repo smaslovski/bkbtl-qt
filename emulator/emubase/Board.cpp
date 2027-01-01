@@ -383,8 +383,8 @@ void CMotherboard::ResetFrame()
 
 void CMotherboard::StartStep()
 {
-    // In WAIT there is nothing to execute: stop before the first instruction after it
-    m_stepState = m_pCPU->IsWaiting() ? STEP_EXECUTED : STEP_STARTED;
+    // In WAIT or between the T-bit traps there is nothing to execute: stop before the first instruction after it
+    m_stepState = (m_pCPU->IsWaiting() || m_pCPU->IsInterruptRow()) ? STEP_EXECUTED : STEP_STARTED;
 }
 
 void CMotherboard::CancelStep()

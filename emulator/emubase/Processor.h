@@ -30,8 +30,9 @@ public:  // Constructor / initialization
     void        AssertIRQ1();
     int         GetInternalTick() const { return m_internalTick; }
     // True if the next tick begins a new instruction: the previous one has used up its time, the CPU is not in WAIT
-    bool        IsInstructionStart() const { return m_internalTick == 0 && !m_waitmode && !m_okStopped; }
+    bool        IsInstructionStart() const { return m_internalTick == 0 && !m_waitmode && !m_interruptrow && !m_okStopped; }
     bool        IsWaiting() const { return m_waitmode; }  // WAIT instruction, no interrupt yet
+    bool        IsInterruptRow() const { return m_interruptrow; }  // Takes the T-bit traps one after another, without instructions
 
 public:
     static void Init();  // Initialize static tables
@@ -50,6 +51,7 @@ protected:  // Processor state
     bool        m_stepmode;         // Read true if it's step mode
     bool        m_haltpin;          // HALT
     bool        m_waitmode;         // WAIT
+    bool        m_interruptrow;     // T-bit trap after another interrupt: look for the next one before the instruction
     bool        m_okVM1G;           // true = K1801VM1G (MUL, timer interrupt), false = K1801VM1A/B/V
 
 protected:  // Current instruction processing

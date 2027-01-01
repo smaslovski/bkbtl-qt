@@ -177,6 +177,7 @@ CProcessor::CProcessor(CMotherboard* pBoard)
     m_okStopped = true;
     m_internalTick = 0;
     m_waitmode = false;
+    m_interruptrow = false;
     m_userspace = false;
     m_stepmode = false;
     m_RPLYrq = m_RSVDrq = m_TBITrq = m_ACLOrq = m_HALTrq = m_RPL2rq = m_IRQ1rq = m_IRQ2rq = false;
@@ -200,6 +201,7 @@ void CProcessor::Start()
     m_userspace = false;
     m_stepmode = false;
     m_waitmode = false;
+    m_interruptrow = false;
     m_RPLYrq = m_RSVDrq = m_TBITrq = m_ACLOrq = m_HALTrq = m_RPL2rq = m_IRQ1rq = m_IRQ2rq = false;
     m_BPT_rq = m_IOT_rq = m_EMT_rq = m_TRAPrq = false;
     m_okDoubleHangupArmed = false;
@@ -219,6 +221,7 @@ void CProcessor::Stop()
     m_userspace = false;
     m_stepmode = false;
     m_waitmode = false;
+    m_interruptrow = false;
     m_psw = 0340;
     m_internalTick = 0;
     m_RPLYrq = m_RSVDrq = m_TBITrq = m_ACLOrq = m_HALTrq = m_RPL2rq = m_IRQ1rq = m_IRQ2rq = false;
@@ -238,11 +241,16 @@ void CProcessor::Execute()
         m_internalTick--;
         return;
     }
-    m_internalTick = TIMING_ILLEGAL;  // ANYTHING UNKNOWN
 
-    m_RPLYrq = false;
+    const bool okInterruptRow = m_interruptrow;  // Only look for the next interrupt, no instruction this time
+    m_interruptrow = false;
+    if (!okInterruptRow)
+    {
+        m_internalTick = TIMING_ILLEGAL;  // ANYTHING UNKNOWN
+        m_RPLYrq = false;
+    }
 
-    if (!m_waitmode)
+    if (!m_waitmode && !okInterruptRow)
     {
         m_instructionpc = m_R[7];  // Store address of the current instruction
         FetchInstruction();  // Read next instruction from memory
@@ -255,15 +263,16 @@ void CProcessor::Execute()
 
     if (m_stepmode)
         m_stepmode = false;
-    else if (m_instruction == PI_RTT && (GetPSW() & PSW_T))
+    else if (!okInterruptRow && m_instruction == PI_RTT && (GetPSW() & PSW_T))
     {
         // Skip interrupt processing for RTT with T bit set
     }
     else  // Processing interrupts
     {
-        for (;;)
+        for (bool okFirst = !okInterruptRow; ; okFirst = false)
         {
             m_TBITrq = (m_psw & 020) != 0;  // T-bit
+            bool okTrapInRow = false;  // T-bit trap right after another interrupt
 
             // Calculate interrupt vector and mode according to priority
             uint16_t intrVector = 0;
@@ -303,6 +312,7 @@ void CProcessor::Execute()
             {
                 intrVector = 000014;  intrMode = false;
                 m_TBITrq = false;
+                okTrapInRow = !okFirst;
             }
             else if (m_ACLOrq && (m_psw & PSW_ACLOMASK) == 0)  // ACLO, priority 4; masked by PSW10
             {
@@ -411,6 +421,16 @@ void CProcessor::Execute()
                 // The interrupt is taken when the new PC/PSW were loaded; on a bus fault it was not
                 if (m_pInterruptCallback != nullptr && !m_RPLYrq && !m_RPL2rq)
                     m_pInterruptCallback(this, oldPc, intrVector);
+            }
+
+            // The processor polls the interrupts with the new PSW, before the first instruction of the handler.
+            // If the PSW in the vector 14 has the T bit set, it takes this trap again and again, without an end,
+            // and the real one does the same. So this has to take time, to let the emulator go on.
+            if (okTrapInRow)
+            {
+                m_internalTick += TIMING_EMT;
+                m_interruptrow = true;
+                break;
             }
         }  // end while
     }
@@ -2183,6 +2203,7 @@ void CProcessor::SaveToImage(uint8_t* pImage)
     flags2 |= (m_EMT_rq ? 8 : 0);
     flags2 |= (m_TRAPrq ? 16 : 0);
     flags2 |= (m_TIMERrq ? 32 : 0);
+    flags2 |= (m_interruptrow ? 64 : 0);
     *pbImage++ = flags2;                           //   28     1   Flags
     *pbImage++ = (uint8_t)m_virqrq;                 //   29     1   VIRQ request
     //                                              //   30     2   Reserved
@@ -2218,6 +2239,7 @@ void CProcessor::LoadFromImage(const uint8_t* pImage)
     m_EMT_rq    = ((flags2 &  8) != 0);
     m_TRAPrq    = ((flags2 & 16) != 0);
     m_TIMERrq   = ((flags2 & 32) != 0);
+    m_interruptrow = ((flags2 & 64) != 0);
     m_virqrq = *pbImage++;                         //   29     1   VIRQ request
     //                                              //   30     2   Reserved
     memcpy(m_virq, pImage + 32, 2 * 16);            //   32    32   VIRQ vectors

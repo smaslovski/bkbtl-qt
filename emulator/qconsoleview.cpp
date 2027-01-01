@@ -404,12 +404,15 @@ void QConsoleView::cmdStepInto(const ConsoleCommandParams &)
 {
     if (!checkStopped()) return;
 
-    if (!getCurrentProcessor()->IsWaiting())  // In WAIT the instruction at PC is not executed yet
-        this->printDisassemble(getCurrentProcessor()->GetPC(), true, false);
+    const CProcessor* pProc = getCurrentProcessor();
+    if (!pProc->IsWaiting() && !pProc->IsInterruptRow())  // Otherwise the instruction at PC is not executed yet
+        this->printDisassemble(pProc->GetPC(), true, false);
 
     Emulator_StepInto();
 
-    if (getCurrentProcessor()->IsWaiting())
+    if (pProc->IsInterruptRow())
+        this->print(tr("  T-bit traps one after another, no instruction is executed: the PSW in the vector 14 has the T bit set.\r\n"));
+    if (pProc->IsWaiting())
         this->print(tr("  WAIT: no interrupt yet.\r\n"));
 
     Global_UpdateAllViews();
