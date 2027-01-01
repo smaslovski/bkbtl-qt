@@ -21,6 +21,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "qsoundout.h"
 #include <QTime>
 #include <QFile>
+#include <QRegularExpression>
 
 
 //////////////////////////////////////////////////////////////////////
@@ -33,9 +34,8 @@ BKConfiguration g_nEmulatorConfiguration;  // Current configuration
 static bool g_okEmulatorInitialized = false;
 bool g_okEmulatorRunning = false;
 
-int m_wEmulatorCPUBpsCount = 0;
-quint16 m_EmulatorCPUBps[MAX_BREAKPOINTCOUNT + 1];
-quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
+static QVector<EmulatorBreakpoint> m_EmulatorBreakpoints;
+static quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
 static bool m_okEmulatorStepOver = false;  // The temporary breakpoint is the end of Step Over
 static EmulatorStopReason m_EmulatorStopReason = STOP_USER;
 int m_wEmulatorWatchesCount = 0;
@@ -192,19 +192,36 @@ bool Emulator_LoadRomFile(const char * strFileName, quint8* buffer, quint32 file
 void CALLBACK Emulator_Instruction_Callback(const CProcessor* pProc, uint16_t address, uint16_t opcode);
 void CALLBACK Emulator_Interrupt_Callback(const CProcessor* pProc, uint16_t oldPc, uint16_t vector);
 
+static void Emulator_SaveBreakpoints()
+{
+    QStringList list;
+    for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
+        list.append(Emulator_BreakpointToString(bp) + (bp.enabled ? "" : " off"));
+    Settings_SetDebugBreakpoints(list);
+}
+static void Emulator_LoadBreakpoints()
+{
+    Emulator_RemoveAllBreakpoints();
+    const QStringList list = Settings_GetDebugBreakpoints();
+    for (const QString& item : list)
+    {
+        QRegularExpressionMatch match = QRegularExpression("^(?:([0-7]):)?([0-7]{1,6})( off)?$").match(item);
+        uint address = match.captured(2).toUInt(nullptr, 8);
+        if (!match.hasMatch() || address > 0177777)
+            continue;
+        int page = match.captured(1).isEmpty() ? BREAKPOINT_ANYPAGE : match.captured(1).toInt();
+        if (Emulator_AddCPUBreakpoint((quint16)address, page))
+            m_EmulatorBreakpoints.last().enabled = match.captured(3).isEmpty();
+    }
+}
+
 bool Emulator_Init()
 {
     ASSERT(g_pBoard == nullptr);
 
     CProcessor::Init();
 
-    m_wEmulatorCPUBpsCount = 0;
-    for (int i = 0; i <= MAX_BREAKPOINTCOUNT; i++)
-    {
-        uint16_t address = Settings_GetDebugBreakpoint(i);
-        m_EmulatorCPUBps[i] = address;
-        if (address != 0177777) m_wEmulatorCPUBpsCount = i + 1;
-    }
+    Emulator_LoadBreakpoints();
 
     Emulator_RemoveAllWatches();
 
@@ -241,9 +258,7 @@ void Emulator_Done()
 {
     ASSERT(g_pBoard != nullptr);
 
-    // Save breakpoints
-    for (int i = 0; i < MAX_BREAKPOINTCOUNT; i++)
-        Settings_SetDebugBreakpoint(i, i < m_wEmulatorCPUBpsCount ? m_EmulatorCPUBps[i] : 0177777);
+    Emulator_SaveBreakpoints();
 
     CProcessor::Done();
 
@@ -468,6 +483,7 @@ EmulatorStopReason Emulator_GetStopReason()
 }
 
 static void Emulator_FrameCompleted();
+static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* pProc, uint16_t address);
 
 // Run the next frame, or the rest of the current one
 static FrameResult Emulator_RunFrame()
@@ -475,7 +491,8 @@ static FrameResult Emulator_RunFrame()
     if (g_pBoard->IsFrameStart())
         Emulator_ProcessKeyEvent();
 
-    g_pBoard->SetCPUBreakpoints(m_wEmulatorCPUBpsCount > 0 ? m_EmulatorCPUBps : nullptr);
+    bool okBreakpoints = !m_EmulatorBreakpoints.isEmpty() || m_wEmulatorTempCPUBreakpoint != 0177777;
+    g_pBoard->SetBreakpointCallback(okBreakpoints ? Emulator_Breakpoint_Callback : nullptr);
 
     FrameResult result = g_pBoard->SystemFrame();
     if (result == FRAME_COMPLETED)
@@ -541,94 +558,108 @@ void Emulator_Reset()
     Global_UpdateAllViews();
 }
 
-bool Emulator_AddCPUBreakpoint(quint16 address)
+bool Emulator_AddCPUBreakpoint(quint16 address, int page)
 {
-    if (m_wEmulatorCPUBpsCount == MAX_BREAKPOINTCOUNT - 1 || address == 0177777)
-        return false;
-    for (int i = 0; i < m_wEmulatorCPUBpsCount; i++)  // Check if the BP exists
+    for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
     {
-        if (m_EmulatorCPUBps[i] == address)
+        if (bp.address == address && bp.page == page)
             return false;  // Already in the list
     }
-    for (int i = 0; i < MAX_BREAKPOINTCOUNT; i++)  // Put in the first empty cell
-    {
-        if (m_EmulatorCPUBps[i] == 0177777)
-        {
-            m_EmulatorCPUBps[i] = address;
-            break;
-        }
-    }
-    m_wEmulatorCPUBpsCount++;
+    m_EmulatorBreakpoints.append({ address, page, true, 0 });
     return true;
 }
-bool Emulator_RemoveCPUBreakpoint(quint16 address)
+bool Emulator_RemoveCPUBreakpoint(quint16 address, int page)
 {
-    if (m_wEmulatorCPUBpsCount == 0 || address == 0177777)
-        return false;
-    for (int i = 0; i < MAX_BREAKPOINTCOUNT; i++)
+    bool result = false;
+    for (int i = m_EmulatorBreakpoints.size() - 1; i >= 0; i--)
     {
-        if (m_EmulatorCPUBps[i] == address)
+        const EmulatorBreakpoint& bp = m_EmulatorBreakpoints.at(i);
+        if (bp.address == address && (page == BREAKPOINT_ANYPAGE || bp.page == page))
         {
-            m_EmulatorCPUBps[i] = 0177777;
-            m_wEmulatorCPUBpsCount--;
-            if (m_wEmulatorCPUBpsCount > i)  // fill the hole
-            {
-                m_EmulatorCPUBps[i] = m_EmulatorCPUBps[m_wEmulatorCPUBpsCount];
-                m_EmulatorCPUBps[m_wEmulatorCPUBpsCount] = 0177777;
-            }
-            return true;
+            m_EmulatorBreakpoints.remove(i);
+            result = true;
         }
     }
-    return false;
+    return result;
 }
-void Emulator_SetTempCPUBreakpoint(quint16 address)
+bool Emulator_EnableCPUBreakpoint(quint16 address, int page, bool enable)
 {
-    if (m_wEmulatorTempCPUBreakpoint != 0177777)
-        Emulator_RemoveCPUBreakpoint(m_wEmulatorTempCPUBreakpoint);
-    if (address == 0177777)
+    bool result = false;
+    for (EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
     {
-        m_wEmulatorTempCPUBreakpoint = 0177777;
-        return;
-    }
-    for (int i = 0; i < MAX_BREAKPOINTCOUNT; i++)
-    {
-        if (m_EmulatorCPUBps[i] == address)
-            return;  // We have regular breakpoint with the same address
-    }
-    m_wEmulatorTempCPUBreakpoint = address;
-    m_EmulatorCPUBps[m_wEmulatorCPUBpsCount] = address;
-    m_wEmulatorCPUBpsCount++;
-}
-const quint16* Emulator_GetCPUBreakpointList() { return m_EmulatorCPUBps; }
-bool Emulator_IsBreakpoint()
-{
-    quint16 address = g_pBoard->GetCPU()->GetPC();
-    if (m_wEmulatorCPUBpsCount > 0)
-    {
-        for (int i = 0; i < m_wEmulatorCPUBpsCount; i++)
+        if (bp.address == address && (page == BREAKPOINT_ANYPAGE || bp.page == page))
         {
-            if (address == m_EmulatorCPUBps[i])
-                return true;
+            bp.enabled = enable;
+            result = true;
         }
     }
-    return false;
-}
-bool Emulator_IsBreakpoint(quint16 address)
-{
-    if (m_wEmulatorCPUBpsCount == 0)
-        return false;
-    for (int i = 0; i < m_wEmulatorCPUBpsCount; i++)
-    {
-        if (address == m_EmulatorCPUBps[i])
-            return true;
-    }
-    return false;
+    return result;
 }
 void Emulator_RemoveAllBreakpoints()
 {
-    for (int i = 0; i < MAX_BREAKPOINTCOUNT; i++)
-        m_EmulatorCPUBps[i] = 0177777;
-    m_wEmulatorCPUBpsCount = 0;
+    m_EmulatorBreakpoints.clear();
+}
+void Emulator_EnableAllBreakpoints(bool enable)
+{
+    for (EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
+        bp.enabled = enable;
+}
+const QVector<EmulatorBreakpoint>& Emulator_GetCPUBreakpoints()
+{
+    return m_EmulatorBreakpoints;
+}
+const EmulatorBreakpoint* Emulator_FindCPUBreakpoint(quint16 address)
+{
+    const EmulatorBreakpoint* pFound = nullptr;
+    for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
+    {
+        if (bp.address != address || (pFound != nullptr && !bp.enabled))
+            continue;
+        if (bp.page != BREAKPOINT_ANYPAGE)
+        {
+            int addrtype;
+            g_pBoard->GetWordView(address, true, &addrtype);
+            bool okBk11 = (g_pBoard->GetConfiguration() & BK_COPT_BK0011) != 0;
+            if (!okBk11 || (addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM || (addrtype & ADDRTYPE_RAMMASK) != bp.page)
+                continue;
+        }
+        pFound = &bp;
+        if (bp.enabled)
+            break;
+    }
+    return pFound;
+}
+bool Emulator_IsBreakpoint()
+{
+    const EmulatorBreakpoint* pbp = Emulator_FindCPUBreakpoint(g_pBoard->GetCPU()->GetPC());
+    return pbp != nullptr && pbp->enabled;
+}
+QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint)
+{
+    QString address = QString("%1").arg(breakpoint.address, 6, 8, QLatin1Char('0'));
+    return breakpoint.page == BREAKPOINT_ANYPAGE ? address : QString("%1:%2").arg(breakpoint.page).arg(address);
+}
+void Emulator_SetTempCPUBreakpoint(quint16 address)
+{
+    m_wEmulatorTempCPUBreakpoint = address;
+}
+
+// Called by the board before each instruction; returns true to stop there
+static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* /*pProc*/, uint16_t address)
+{
+    const EmulatorBreakpoint* pbp = Emulator_FindCPUBreakpoint(address);
+    if (pbp != nullptr && pbp->enabled)
+    {
+        const_cast<EmulatorBreakpoint*>(pbp)->hits++;
+        m_EmulatorStopReason = STOP_BREAKPOINT;
+        return true;
+    }
+    if (address == m_wEmulatorTempCPUBreakpoint && address != 0177777)
+    {
+        m_EmulatorStopReason = m_okEmulatorStepOver ? STOP_STEP : STOP_ADDRESS;
+        return true;
+    }
+    return false;
 }
 
 bool Emulator_AddWatch(quint16 address)
@@ -782,15 +813,7 @@ void Emulator_SetTrace(quint32 dwTrace)
 
 bool Emulator_SystemFrame()
 {
-    if (Emulator_RunFrame() == FRAME_COMPLETED)
-        return true;
-
-    // Breakpoint hit
-    if (g_pBoard->GetCPU()->GetPC() != m_wEmulatorTempCPUBreakpoint)
-        m_EmulatorStopReason = STOP_BREAKPOINT;
-    else
-        m_EmulatorStopReason = m_okEmulatorStepOver ? STOP_STEP : STOP_ADDRESS;
-    return false;
+    return Emulator_RunFrame() == FRAME_COMPLETED;  // Otherwise Emulator_Breakpoint_Callback() has set the stop reason
 }
 
 // The work to do after each completed frame

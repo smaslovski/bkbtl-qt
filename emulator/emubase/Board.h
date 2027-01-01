@@ -163,12 +163,21 @@ typedef void (CALLBACK* INSTRUCTIONCALLBACK)(const CProcessor* pProc, uint16_t a
 //   vector     Interrupt vector address
 typedef void (CALLBACK* INTERRUPTCALLBACK)(const CProcessor* pProc, uint16_t oldPc, uint16_t vector);
 
+// Breakpoint callback
+//   Called before each instruction while running, not stepping
+// Input:
+//   pProc      The processor
+//   address    Address of the instruction
+// Output:
+//   result     true to stop before this instruction
+typedef bool (CALLBACK* BREAKPOINTCALLBACK)(const CProcessor* pProc, uint16_t address);
+
 // Why CMotherboard::SystemFrame() has returned. After a stop in the middle of the frame
 // the next call continues from the same tick, so the stops don't change the emulation.
 enum FrameResult
 {
     FRAME_COMPLETED,
-    FRAME_BREAKPOINT,  // Before the instruction at the breakpoint address
+    FRAME_BREAKPOINT,  // Before the instruction, the breakpoint callback has asked to stop
     FRAME_STEP,        // After the instruction requested with StartStep()
 };
 
@@ -209,7 +218,7 @@ public:  // Debug
     void        StartStep();  // The next SystemFrame() executes one instruction and returns FRAME_STEP
     void        CancelStep();
     void        SkipBreakpoint();  // Call before the run: ignore a breakpoint at the current PC, to leave it
-    void        SetCPUBreakpoints(const uint16_t* bps) { m_CPUbps = bps; } // Set CPU breakpoint list
+    void        SetBreakpointCallback(BREAKPOINTCALLBACK callback) { m_BreakpointCallback = callback; }  // nullptr to remove
     uint32_t    GetTrace() const { return m_dwTrace; }
     void        SetTrace(uint32_t dwTrace);
     // Assign callback for CPU instruction execution, nullptr to remove
@@ -329,8 +338,7 @@ private:  // Debug
     };
     StepState   m_stepState;
     int         m_skipBreakpointPC;  // Ignore the breakpoint at this address until an instruction is executed; -1 = none
-    bool        CheckBreakpoint() const;
-    const uint16_t* m_CPUbps;  // CPU breakpoint list, ends with 177777 value
+    BREAKPOINTCALLBACK m_BreakpointCallback;
     uint32_t    m_dwTrace;  // Trace flags
     int         m_SoundPrevValue;  // Previous value of the sound signal
     int         m_SoundChanges;  // Sound signal 0 to 1 changes since the beginning of the frame

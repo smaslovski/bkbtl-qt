@@ -293,6 +293,9 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  bXXXXXX    Set breakpoint at address XXXXXX\r\n"
             "  bc         Remove all breakpoints\r\n"
             "  bcXXXXXX   Remove breakpoint at address XXXXXX\r\n"
+            "  bd, be     Disable, enable all breakpoints\r\n"
+            "  bdXXXXXX, beXXXXXX  Disable, enable breakpoint at address XXXXXX\r\n"
+            "             BK-0011M: P:XXXXXX instead of XXXXXX is for RAM page P only, P=0..7: b5:40000\r\n"
             "  c          Clear console log\r\n"
             "  d          Disassemble from PC; use D for short format\r\n"
             "  dXXXXXX    Disassemble from address XXXXXX\r\n"
@@ -789,48 +792,58 @@ void QConsoleView::cmdRun(const ConsoleCommandParams &)
     Global_UpdateAllViews();
 }
 
+// Address of the breakpoint command in the same form as in the list
+static QString breakpointText(const ConsoleCommandParams & params)
+{
+    return Emulator_BreakpointToString({ params.paramOct1, params.paramPage, true, 0 });
+}
+
 void QConsoleView::cmdSetBreakpointAtAddress(const ConsoleCommandParams & params)
 {
-    quint16 value = params.paramOct1;
-
-    bool result = Emulator_AddCPUBreakpoint(value);
-    if (!result)
+    if (params.paramPage != BREAKPOINT_ANYPAGE)
     {
-        if (value == 0177777)
-            this->print(tr("  Failed to add breakpoint: address 177777 is not allowed.\r\n"));
-        else if (Emulator_IsBreakpoint(value))
-            this->print(tr("  Breakpoint at %1 is already set.\r\n").arg(value, 6, 8, QLatin1Char('0')));
-        else
-            this->print(tr("  Failed to add breakpoint: the list is full (%1 breakpoints). Use bcXXXXXX to remove one, bc to remove all.\r\n").arg(MAX_BREAKPOINTCOUNT - 1));
+        if ((g_pBoard->GetConfiguration() & BK_COPT_BK0011) == 0)
+        {
+            this->print(tr("  Only BK-0011M has the memory pages.\r\n"));
+            return;
+        }
+        if (params.paramOct1 < 0040000 || params.paramOct1 >= 0140000)
+        {
+            this->print(tr("  The memory pages are at addresses 040000..137777 only.\r\n"));
+            return;
+        }
     }
+
+    if (!Emulator_AddCPUBreakpoint(params.paramOct1, params.paramPage))
+        this->print(tr("  Breakpoint at %1 is already set.\r\n").arg(breakpointText(params)));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
 
 void QConsoleView::cmdPrintAllBreakpoints(const ConsoleCommandParams &)
 {
-    const quint16* pbps = Emulator_GetCPUBreakpointList();
-    if (pbps == nullptr || *pbps == 0177777)
+    const QVector<EmulatorBreakpoint>& bps = Emulator_GetCPUBreakpoints();
+    if (bps.isEmpty())
     {
         this->print(tr("  No breakpoints.\r\n"));
         return;
     }
 
-    while (*pbps != 0177777)
+    for (const EmulatorBreakpoint& bp : bps)
     {
-        QString line = QString::asprintf("  %06ho\r\n", *pbps);
-        this->print(line);
-        pbps++;
+        QString line = "  " + Emulator_BreakpointToString(bp).rightJustified(8);
+        if (bp.hits > 0)
+            line += tr("  hits: %1").arg(bp.hits);
+        if (!bp.enabled)
+            line += tr("  disabled");
+        this->printLine(line);
     }
 }
 
 void QConsoleView::cmdRemoveBreakpointAtAddress(const ConsoleCommandParams & params)
 {
-    quint16 value = params.paramOct1;
-
-    bool result = Emulator_RemoveCPUBreakpoint(value);
-    if (!result)
-        this->print(tr("  No breakpoint at %1.\r\n").arg(value, 6, 8, QLatin1Char('0')));
+    if (!Emulator_RemoveCPUBreakpoint(params.paramOct1, params.paramPage))
+        this->print(tr("  No breakpoint at %1.\r\n").arg(breakpointText(params)));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -838,6 +851,22 @@ void QConsoleView::cmdRemoveBreakpointAtAddress(const ConsoleCommandParams & par
 void QConsoleView::cmdRemoveAllBreakpoints(const ConsoleCommandParams &)
 {
     Emulator_RemoveAllBreakpoints();
+    Global_RedrawDebugView();
+    Global_RedrawDisasmView();
+}
+
+void QConsoleView::cmdEnableBreakpointAtAddress(const ConsoleCommandParams & params)
+{
+    bool enable = params.commandText.startsWith("be");
+    if (!Emulator_EnableCPUBreakpoint(params.paramOct1, params.paramPage, enable))
+        this->print(tr("  No breakpoint at %1.\r\n").arg(breakpointText(params)));
+    Global_RedrawDebugView();
+    Global_RedrawDisasmView();
+}
+
+void QConsoleView::cmdEnableAllBreakpoints(const ConsoleCommandParams & params)
+{
+    Emulator_EnableAllBreakpoints(params.commandText.startsWith("be"));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -926,7 +955,7 @@ typedef void(QConsoleView::* CONSOLE_COMMAND_CALLBACK)(const ConsoleCommandParam
 
 struct ConsoleCommandStruct
 {
-    LPCTSTR pattern;  // %d is a register number, %ho is an octal value, %hx is a hex value; see matchCommand()
+    LPCTSTR pattern;  // %d is a register number, %p is a memory page, %ho is an octal value, %hx is a hex value; see matchCommand()
     CONSOLE_COMMAND_CALLBACK callback;
 }
 static ConsoleCommands[] =
@@ -968,10 +997,18 @@ static ConsoleCommands[] =
     { _T("mo"), &QConsoleView::cmdGotoMonitor },
     { _T("g%ho"), &QConsoleView::cmdRunToAddress },
     { _T("g"), &QConsoleView::cmdRun },
+    { _T("b%p:%ho"), &QConsoleView::cmdSetBreakpointAtAddress },
     { _T("b%ho"), &QConsoleView::cmdSetBreakpointAtAddress },
     { _T("b"), &QConsoleView::cmdPrintAllBreakpoints },
+    { _T("bc%p:%ho"), &QConsoleView::cmdRemoveBreakpointAtAddress },
     { _T("bc%ho"), &QConsoleView::cmdRemoveBreakpointAtAddress },
     { _T("bc"), &QConsoleView::cmdRemoveAllBreakpoints },
+    { _T("bd%p:%ho"), &QConsoleView::cmdEnableBreakpointAtAddress },
+    { _T("bd%ho"), &QConsoleView::cmdEnableBreakpointAtAddress },
+    { _T("bd"), &QConsoleView::cmdEnableAllBreakpoints },
+    { _T("be%p:%ho"), &QConsoleView::cmdEnableBreakpointAtAddress },
+    { _T("be%ho"), &QConsoleView::cmdEnableBreakpointAtAddress },
+    { _T("be"), &QConsoleView::cmdEnableAllBreakpoints },
     { _T("w%ho"), &QConsoleView::cmdSetWatchAtAddress },
     { _T("w"), &QConsoleView::cmdPrintAllWatches },
     { _T("wc%ho"), &QConsoleView::cmdRemoveWatchAtAddress },
@@ -1095,6 +1132,7 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
     int pos = 0;
     int octCount = 0;
     bool hasNumber = false;
+    params.paramPage = BREAKPOINT_ANYPAGE;  // Could be set by another pattern
     while (*pattern != 0)
     {
         if (*pattern == ' ')
@@ -1113,18 +1151,21 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
         }
 
         const bool okReg = (pattern[1] == 'd');
-        const bool okHex = (!okReg && pattern[2] == 'x');
-        pattern += okReg ? 2 : 3;
+        const bool okPage = (pattern[1] == 'p');
+        const bool okHex = (!okReg && !okPage && pattern[2] == 'x');
+        pattern += (okReg || okPage) ? 2 : 3;
 
         while (pos < command.length() && command[pos].isSpace()) pos++;
         const int start = pos;
-        while (pos < command.length() && !command[pos].isSpace() && command[pos] != '=') pos++;
+        while (pos < command.length() && !command[pos].isSpace() && command[pos] != '=' && command[pos] != ':') pos++;
         const QString text = command.mid(start, pos - start);
         if (text.isEmpty())
             return false;
+        if (okPage && (pos >= command.length() || command[pos] != ':'))
+            return false;  // No page, just an address
 
         uint value;
-        if (!parseNumber(text, okHex ? 16 : okReg ? 10 : 8, okReg ? 7 : 0xffff, &value))
+        if (!parseNumber(text, okHex ? 16 : okReg ? 10 : 8, (okReg || okPage) ? 7 : 0xffff, &value))
         {
             // Text without digits right after the command name can be just another command
             const char c = text[0].toLower().toLatin1();
@@ -1133,6 +1174,8 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
             {
                 if (okReg)
                     error = MESSAGE_INVALID_REGNUM;
+                else if (okPage)
+                    error = tr("  Invalid memory page: %1, 0..7 expected.\r\n").arg(text);
                 else
                     error = tr("  Invalid value: %1, %2 expected.\r\n")
                             .arg(text, okHex ? tr("hex 0..FFFF") : tr("octal 0..177777"));
@@ -1143,6 +1186,8 @@ bool QConsoleView::matchCommand(const QString &command, const char *pattern, Con
         hasNumber = true;
         if (okReg)
             params.paramReg1 = (int)value;
+        else if (okPage)
+            params.paramPage = (int)value;
         else if (octCount++ == 0)
             params.paramOct1 = (quint16)value;
         else
@@ -1165,6 +1210,7 @@ void QConsoleView::execConsoleCommand(const QString &command)
     ConsoleCommandParams params;
     params.commandText = command;
     params.paramReg1 = -1;
+    params.paramPage = BREAKPOINT_ANYPAGE;
     params.paramOct1 = 0;
     params.paramOct2 = 0;
 

@@ -15,6 +15,7 @@ struct ConsoleCommandParams
 {
     QString     commandText;
     int         paramReg1;
+    int         paramPage;  // RAM page 0..7, or BREAKPOINT_ANYPAGE if not given
     quint16     paramOct1, paramOct2;
 };
 
@@ -134,6 +135,8 @@ public:
     void cmdPrintAllBreakpoints(const ConsoleCommandParams& params);
     void cmdRemoveBreakpointAtAddress(const ConsoleCommandParams& params);
     void cmdRemoveAllBreakpoints(const ConsoleCommandParams& params);
+    void cmdEnableBreakpointAtAddress(const ConsoleCommandParams& params);  // be, bd
+    void cmdEnableAllBreakpoints(const ConsoleCommandParams& params);
     void cmdPrintAllWatches(const ConsoleCommandParams& params);
     void cmdSetWatchAtAddress(const ConsoleCommandParams& params);
     void cmdRemoveWatchAtAddress(const ConsoleCommandParams& params);

@@ -489,6 +489,44 @@ void QDebugStackCtrl::contextMenuEvent(QContextMenuEvent *event)
 
 //////////////////////////////////////////////////////////////////////
 
+QDebugListCtrl::QDebugListCtrl(QDebugView *debugView)
+    : QDebugCtrl(debugView)
+{
+    m_scrollbar = new QScrollBar(Qt::Vertical, this);
+    m_scrollbar->hide();
+    QObject::connect(m_scrollbar, SIGNAL(valueChanged(int)), this, SLOT(update()));
+}
+
+// Show the scroll bar if the lines don't fit the height
+int QDebugListCtrl::updateScrollBar(int height)
+{
+    int lines = lineCount();
+    QFontMetrics fontmetrics(Common_GetMonospacedFont());
+    int visible = qMax(1, (height - fontmetrics.descent()) / fontmetrics.height());
+    m_scrollbar->setPageStep(visible);
+    m_scrollbar->setRange(0, qMax(0, lines - visible));
+
+    bool okShow = lines > visible;
+    m_scrollbar->setVisible(okShow);
+    return okShow ? m_scrollbar->sizeHint().width() : 0;
+}
+
+void QDebugListCtrl::resizeEvent(QResizeEvent *)
+{
+    int width = m_scrollbar->sizeHint().width();
+    m_scrollbar->setGeometry(this->width() - width, 0, width, this->height());
+}
+
+void QDebugListCtrl::wheelEvent(QWheelEvent *event)
+{
+    if (m_scrollbar->isHidden())
+        event->ignore();
+    else
+        QCoreApplication::sendEvent(m_scrollbar, event);
+}
+
+//////////////////////////////////////////////////////////////////////
+
 static const struct
 {
     uint16_t address;   // Address shown in the first column
@@ -513,15 +551,11 @@ PORTS[] =
 const int PORTS_COUNT = sizeof(PORTS) / sizeof(PORTS[0]);
 
 QDebugPortsCtrl::QDebugPortsCtrl(QDebugView *debugView)
-    : QDebugCtrl(debugView)
+    : QDebugListCtrl(debugView)
 {
-    m_scrollbar = new QScrollBar(Qt::Vertical, this);
-    m_scrollbar->hide();
-    QObject::connect(m_scrollbar, SIGNAL(valueChanged(int)), this, SLOT(update()));
 }
 
-// Show the scroll bar if the watches and the ports don't fit the height; the scroll bar is in lines
-int QDebugPortsCtrl::updateScrollBar(int height)
+int QDebugPortsCtrl::lineCount() const
 {
     int lines = 1 + PORTS_COUNT;  // With the header line
     if ((g_pBoard != nullptr) && (g_pBoard->GetConfiguration() & BK_COPT_FDD) != 0)
@@ -531,29 +565,7 @@ int QDebugPortsCtrl::updateScrollBar(int height)
         watches++;
     if (watches > 0)
         lines += watches + 2;  // The header and the empty line
-
-    QFontMetrics fontmetrics(Common_GetMonospacedFont());
-    int visible = qMax(1, (height - fontmetrics.descent()) / fontmetrics.height());
-    m_scrollbar->setPageStep(visible);
-    m_scrollbar->setRange(0, qMax(0, lines - visible));
-
-    bool okShow = lines > visible;
-    m_scrollbar->setVisible(okShow);
-    return okShow ? m_scrollbar->sizeHint().width() : 0;
-}
-
-void QDebugPortsCtrl::resizeEvent(QResizeEvent *)
-{
-    int width = m_scrollbar->sizeHint().width();
-    m_scrollbar->setGeometry(this->width() - width, 0, width, this->height());
-}
-
-void QDebugPortsCtrl::wheelEvent(QWheelEvent *event)
-{
-    if (m_scrollbar->isHidden())
-        event->ignore();
-    else
-        QCoreApplication::sendEvent(m_scrollbar, event);
+    return lines;
 }
 
 void QDebugPortsCtrl::paintEvent(QPaintEvent * /*event*/)
@@ -615,8 +627,13 @@ void QDebugPortsCtrl::paintEvent(QPaintEvent * /*event*/)
 //////////////////////////////////////////////////////////////////////
 
 QDebugBreakpointsCtrl::QDebugBreakpointsCtrl(QDebugView *debugView)
-    : QDebugCtrl(debugView)
+    : QDebugListCtrl(debugView)
 {
+}
+
+int QDebugBreakpointsCtrl::lineCount() const
+{
+    return 1 + Emulator_GetCPUBreakpoints().size();  // With the header line
 }
 
 void QDebugBreakpointsCtrl::paintEvent(QPaintEvent * /*event*/)
@@ -631,20 +648,16 @@ void QDebugBreakpointsCtrl::paintEvent(QPaintEvent * /*event*/)
     int cxChar = fontmetrics.averageCharWidth();
     int cyLine = fontmetrics.height();
 
-    int x = cxChar / 2, y = cyLine;
+    int x = cxChar / 2, y = cyLine * (1 - m_scrollbar->value());
 
     painter.drawText(x, y, tr("Breakpts"));
-
-    const quint16* pbps = Emulator_GetCPUBreakpointList();
-    if (*pbps == 0177777)
-        return;
-
     y += cyLine;
-    while (*pbps != 0177777)
+
+    for (const EmulatorBreakpoint& bp : Emulator_GetCPUBreakpoints())
     {
-        DrawOctalValue(painter, x + cxChar, y, *pbps);
+        painter.setPen(palette().color(bp.enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Text));
+        painter.drawText(x, y, Emulator_BreakpointToString(bp).rightJustified(8));
         y += cyLine;
-        pbps++;
     }
 }
 

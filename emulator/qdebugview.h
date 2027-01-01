@@ -19,7 +19,7 @@ public:
     CProcessor* getCurrentProc() const;
     void updateToolbar();
     void updateData();
-    void updateLayout();  // Call it when the list of watches changes
+    void updateLayout();  // Call it when the list of watches or breakpoints changes
     QSize sizeHint() const { return minimumSize(); }
 
 protected:
@@ -110,24 +110,36 @@ protected:
     quint16 m_wDebugCpuR6Old;  // SP value on previous step
 };
 
-class QDebugPortsCtrl : public QDebugCtrl
+// Base for the lists which can be longer than the height of the window; the scroll bar is in lines
+class QDebugListCtrl : public QDebugCtrl
+{
+    Q_OBJECT
+public:
+    QDebugListCtrl(QDebugView *debugView);
+
+    virtual int updateScrollBar(int height);
+
+protected:
+    virtual int lineCount() const = 0;  // All the lines, including the headers
+    void resizeEvent(QResizeEvent *);
+    void wheelEvent(QWheelEvent *event);
+
+protected:
+    QScrollBar* m_scrollbar;
+};
+
+class QDebugPortsCtrl : public QDebugListCtrl
 {
     Q_OBJECT
 public:
     QDebugPortsCtrl(QDebugView *debugView);
 
-    virtual int updateScrollBar(int height);
-
 protected:
+    virtual int lineCount() const;
     void paintEvent(QPaintEvent *event);
-    void resizeEvent(QResizeEvent *);
-    void wheelEvent(QWheelEvent *event);
-
-private:
-    QScrollBar* m_scrollbar;
 };
 
-class QDebugBreakpointsCtrl : public QDebugCtrl
+class QDebugBreakpointsCtrl : public QDebugListCtrl
 {
     Q_OBJECT
 public:
@@ -137,6 +149,7 @@ public slots:
     void removeAllBreakpoints();
 
 protected:
+    virtual int lineCount() const;
     void paintEvent(QPaintEvent *event);
     void contextMenuEvent(QContextMenuEvent *event);
 };

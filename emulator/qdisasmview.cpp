@@ -131,19 +131,11 @@ void QDisasmView::mousePressEvent(QMouseEvent * event)
                 if (lineitem.type != LINETYPE_NONE)
                 {
                     quint16 address = lineitem.address;
-                    if (!Emulator_IsBreakpoint(address))
-                    {
-                        bool result = Emulator_AddCPUBreakpoint(address);
-                        if (!result)
-                            AlertWarning(tr("Failed to add breakpoint at %1: the list is full (%2 breakpoints).")
-                                         .arg(address, 6, 8, QLatin1Char('0')).arg(MAX_BREAKPOINTCOUNT - 1));
-                    }
+                    const EmulatorBreakpoint* pbp = Emulator_FindCPUBreakpoint(address);
+                    if (pbp == nullptr)
+                        Emulator_AddCPUBreakpoint(address);
                     else
-                    {
-                        bool result = Emulator_RemoveCPUBreakpoint(address);
-                        if (!result)
-                            AlertWarning(tr("Failed to remove breakpoint at %1.").arg(address, 6, 8, QLatin1Char('0')));
-                    }
+                        Emulator_RemoveCPUBreakpoint(address, pbp->page);
                     repaint();
                     Global_RedrawDebugView();
                 }
@@ -499,10 +491,10 @@ void QDisasmView::paintEvent(QPaintEvent * /*event*/)
     }
 }
 
-void QDisasmView::drawBreakpoint(QPainter& painter, int x, int y, int size)
+void QDisasmView::drawBreakpoint(QPainter& painter, int x, int y, int size, bool enabled)
 {
     QColor colorBreakpoint = Common_GetColorShifted(palette(), COLOR_BREAKPOINT);
-    painter.setBrush(colorBreakpoint);
+    painter.setBrush(enabled ? QBrush(colorBreakpoint) : QBrush(Qt::NoBrush));
     painter.setPen(colorBreakpoint);
     painter.drawEllipse(x, y, size, -size);
     painter.setPen(palette().color(QPalette::Text));
@@ -565,9 +557,10 @@ int QDisasmView::drawDisassemble(QPainter &painter, CProcessor *pProc, quint16 c
             continue;
         }
 
-        if (Emulator_IsBreakpoint(address))  // Breakpoint
+        const EmulatorBreakpoint* pbp = Emulator_FindCPUBreakpoint(address);
+        if (pbp != nullptr)  // Breakpoint
         {
-            drawBreakpoint(painter, 0, y, (cxChar + cyLine) / 2);
+            drawBreakpoint(painter, 0, y, (cxChar + cyLine) / 2, pbp->enabled);
         }
 
         painter.setPen(colorText);

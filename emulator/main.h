@@ -3,6 +3,7 @@
 
 #include <QtGlobal>
 #include <QString>
+#include <QStringList>
 #include "Common.h"
 
 
@@ -59,8 +60,8 @@ void Settings_SetTapeFolder(const QString &sFolder);  // Where the .BIN files fo
 QString Settings_GetTapeFolder();
 void Settings_SetVM1G(bool flag);  // Emulate K1801VM1G processor: MUL and timer interrupt
 bool Settings_GetVM1G();
-void Settings_SetDebugBreakpoint(int bpno, quint16 address);
-quint16 Settings_GetDebugBreakpoint(int bpno);
+void Settings_SetDebugBreakpoints(const QStringList &list);  // See Emulator_BreakpointToString(), "off" after it: disabled
+QStringList Settings_GetDebugBreakpoints();
 void Settings_SetDebugMemoryAddress(quint16 address);
 quint16 Settings_GetDebugMemoryAddress();
 bool Settings_GetDebugMemoryByte();

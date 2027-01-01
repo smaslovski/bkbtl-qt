@@ -34,7 +34,7 @@ CMotherboard::CMotherboard() :
     m_SoundHighTicks = m_SoundTicks = 0;
     m_okKeyboardLowerReg = false;
     m_okKeyboardRus = false;
-    m_CPUbps = nullptr;
+    m_BreakpointCallback = nullptr;
 
     // Allocate memory for RAM and ROM
     m_pRAM = static_cast<uint8_t*>(::calloc(128 * 1024, 1));
@@ -397,19 +397,6 @@ void CMotherboard::SkipBreakpoint()
     m_skipBreakpointPC = m_pCPU->GetPC();
 }
 
-bool CMotherboard::CheckBreakpoint() const
-{
-    const uint16_t pc = m_pCPU->GetPC();
-    if (pc == m_skipBreakpointPC)
-        return false;
-    for (const uint16_t* pbps = m_CPUbps; *pbps != 0177777; pbps++)
-    {
-        if (pc == *pbps)
-            return true;
-    }
-    return false;
-}
-
 void CMotherboard::SetSoundAY(bool onoff)
 {
     m_okSoundAY = onoff;
@@ -456,7 +443,8 @@ FrameResult CMotherboard::SystemFrame()
                 }
                 if (m_stepState == STEP_STARTED)
                     m_stepState = STEP_EXECUTED;
-                else if (m_CPUbps != nullptr && CheckBreakpoint())
+                else if (m_BreakpointCallback != nullptr && m_pCPU->GetPC() != m_skipBreakpointPC &&
+                        (*m_BreakpointCallback)(m_pCPU, m_pCPU->GetPC()))
                 {
                     SkipBreakpoint();
                     return FRAME_BREAKPOINT;

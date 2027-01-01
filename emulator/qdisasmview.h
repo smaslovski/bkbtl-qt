@@ -91,7 +91,7 @@ private:
     const DisasmSubtitleItem * findSubtitle(quint16 address, quint16 typemask);
 
     void drawJump(QPainter& painter, int yFrom, int delta, int x, int cyLine, QColor color);
-    void drawBreakpoint(QPainter& painter, int x, int y, int cyLine);
+    void drawBreakpoint(QPainter& painter, int x, int y, int size, bool enabled);
     int drawDisassemble(QPainter& painter, CProcessor* pProc, quint16 current, quint16 previous);
 };
 

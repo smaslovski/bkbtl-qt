@@ -2,12 +2,12 @@
 
 #pragma once
 
+#include <QVector>
 #include "main.h"
 #include "emubase/Board.h"
 
 //////////////////////////////////////////////////////////////////////
 
-const int MAX_BREAKPOINTCOUNT = 16;
 const int MAX_WATCHESCOUNT = 16;
 
 extern CMotherboard* g_pBoard;
@@ -31,13 +31,29 @@ bool Emulator_Init();
 bool Emulator_InitConfiguration(BKConfiguration configuration);
 void Emulator_Done();
 
-bool Emulator_AddCPUBreakpoint(quint16 address);
-bool Emulator_RemoveCPUBreakpoint(quint16 address);
-void Emulator_SetTempCPUBreakpoint(quint16 address);
-const quint16* Emulator_GetCPUBreakpointList();
-bool Emulator_IsBreakpoint();
-bool Emulator_IsBreakpoint(quint16 address);
+// CPU breakpoints: stop before the instruction at the address
+const int BREAKPOINT_ANYPAGE = -1;
+
+struct EmulatorBreakpoint
+{
+    quint16 address;
+    int     page;     // BK-0011M: stop only if this RAM page, 0..7, is mapped at the address; or BREAKPOINT_ANYPAGE
+    bool    enabled;
+    quint32 hits;     // How many times it has stopped the emulator
+};
+
+bool Emulator_AddCPUBreakpoint(quint16 address, int page = BREAKPOINT_ANYPAGE);  // Returns false if it is already in the list
+// For these two, BREAKPOINT_ANYPAGE means all the breakpoints at the address; return false if there are none
+bool Emulator_RemoveCPUBreakpoint(quint16 address, int page = BREAKPOINT_ANYPAGE);
+bool Emulator_EnableCPUBreakpoint(quint16 address, int page, bool enable);
 void Emulator_RemoveAllBreakpoints();
+void Emulator_EnableAllBreakpoints(bool enable);
+const QVector<EmulatorBreakpoint>& Emulator_GetCPUBreakpoints();
+// The breakpoint for this address in the current memory mapping, nullptr if none; an enabled one if there are several
+const EmulatorBreakpoint* Emulator_FindCPUBreakpoint(quint16 address);
+bool Emulator_IsBreakpoint();  // There is an enabled breakpoint at the current PC
+QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint);  // Like 001000 or 5:040000
+void Emulator_SetTempCPUBreakpoint(quint16 address);  // Stop there once; 0177777 to cancel
 
 // Watches: addresses shown in the debug view with their values
 bool Emulator_AddWatch(quint16 address);

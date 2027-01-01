@@ -106,21 +106,30 @@ bool Settings_GetVM1G()
     return value.toBool();
 }
 
-void Settings_SetDebugBreakpoint(int bpno, quint16 address)
+// The older versions had a value for each breakpoint: DebugBreakpt0..DebugBreakptF
+static QString GetOldBreakpointName(int bpno)
 {
-    char bufValueName[] = "DebugBreakpt0";
-    bufValueName[12] = bpno < 10 ? '0' + (char)bpno : 'A' + (char)(bpno - 10);
-    if (address == 0177777)
-        Global_getSettings()->remove(bufValueName);
-    else
-        Global_getSettings()->setValue(bufValueName, address);
+    return QString("DebugBreakpt%1").arg(QString::number(bpno, 16).toUpper());
 }
-quint16 Settings_GetDebugBreakpoint(int bpno)
+void Settings_SetDebugBreakpoints(const QStringList &list)
 {
-    char bufValueName[] = "DebugBreakpt0";
-    bufValueName[12] = bpno < 10 ? '0' + (char)bpno : 'A' + (char)(bpno - 10);
-    QVariant value = Global_getSettings()->value(bufValueName, 0177777);
-    return (quint16)value.toUInt();
+    Global_getSettings()->setValue("DebugBreakpoints", list);
+    for (int i = 0; i < 16; i++)
+        Global_getSettings()->remove(GetOldBreakpointName(i));
+}
+QStringList Settings_GetDebugBreakpoints()
+{
+    if (Global_getSettings()->contains("DebugBreakpoints"))
+        return Global_getSettings()->value("DebugBreakpoints").toStringList();
+
+    QStringList list;
+    for (int i = 0; i < 16; i++)
+    {
+        QVariant value = Global_getSettings()->value(GetOldBreakpointName(i));
+        if (value.isValid())
+            list.append(QString::number(value.toUInt(), 8));
+    }
+    return list;
 }
 
 void Settings_SetDebugMemoryAddress(quint16 mode)
