@@ -172,12 +172,33 @@ typedef void (CALLBACK* INTERRUPTCALLBACK)(const CProcessor* pProc, uint16_t old
 //   result     true to stop before this instruction
 typedef bool (CALLBACK* BREAKPOINTCALLBACK)(const CProcessor* pProc, uint16_t address);
 
+// Memory or port access made by the program, see MEMORYACCESSCALLBACK
+struct MemoryAccess
+{
+    uint16_t address;      // Even for a word
+    uint16_t value;        // The value read or written
+    uint16_t oldValue;     // For a write to the memory: the value before it; not for the ports
+    int      addrtype;     // ADDRTYPE_*, with the RAM page number, before the access
+    bool     okWrite;
+    bool     okByte;
+    bool     okError;      // Bus error: nothing is read or written
+    bool     okInterrupt;  // Entering an interrupt: the stack or the vector
+};
+
+// Memory access callback
+//   Called after each access of the processor to the memory or a port; reading the instructions is not included.
+//   Some instructions read the destination before writing it, then there are two calls
+// Output:
+//   result     true to stop after the current instruction
+typedef bool (CALLBACK* MEMORYACCESSCALLBACK)(const CProcessor* pProc, const MemoryAccess& access);
+
 // Why CMotherboard::SystemFrame() has returned. After a stop in the middle of the frame
 // the next call continues from the same tick, so the stops don't change the emulation.
 enum FrameResult
 {
     FRAME_COMPLETED,
     FRAME_BREAKPOINT,  // Before the instruction, the breakpoint callback has asked to stop
+    FRAME_ACCESS,      // After the instruction, the memory access callback has asked to stop
     FRAME_STEP,        // After the instruction requested with StartStep()
 };
 
@@ -219,6 +240,7 @@ public:  // Debug
     void        CancelStep();
     void        SkipBreakpoint();  // Call before the run: ignore a breakpoint at the current PC, to leave it
     void        SetBreakpointCallback(BREAKPOINTCALLBACK callback) { m_BreakpointCallback = callback; }  // nullptr to remove
+    void        SetMemoryAccessCallback(MEMORYACCESSCALLBACK callback);  // nullptr to remove
     uint32_t    GetTrace() const { return m_dwTrace; }
     void        SetTrace(uint32_t dwTrace);
     // Assign callback for CPU instruction execution, nullptr to remove

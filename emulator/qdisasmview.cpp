@@ -135,7 +135,7 @@ void QDisasmView::mousePressEvent(QMouseEvent * event)
                     if (pbp == nullptr)
                         Emulator_AddCPUBreakpoint(address);
                     else
-                        Emulator_RemoveCPUBreakpoint(address, pbp->page);
+                        Emulator_RemoveBreakpoint(*pbp);
                     repaint();
                     Global_RedrawDebugView();
                 }

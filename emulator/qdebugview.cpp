@@ -71,7 +71,7 @@ void QDebugView::updateLayout()
         { m_procCtrl,   cxChar * 33 },
         { m_stackCtrl,  cxChar * 17 + cxChar / 2 },
         { m_portsCtrl,  cxChar * 27 },
-        { m_breaksCtrl, cxChar * 9 },
+        { m_breaksCtrl, cxChar * (QDebugBreakpointsCtrl::textWidth() + 1) },
         { m_memmapCtrl, cxChar * 25 },
     };
     int x = 36 + 4;
@@ -633,7 +633,15 @@ QDebugBreakpointsCtrl::QDebugBreakpointsCtrl(QDebugView *debugView)
 
 int QDebugBreakpointsCtrl::lineCount() const
 {
-    return 1 + Emulator_GetCPUBreakpoints().size();  // With the header line
+    return 1 + Emulator_GetBreakpoints().size();  // With the header line
+}
+
+int QDebugBreakpointsCtrl::textWidth()
+{
+    int width = 8;
+    for (const EmulatorBreakpoint& bp : Emulator_GetBreakpoints())
+        width = qMax(width, Emulator_BreakpointToString(bp).length());
+    return width;
 }
 
 void QDebugBreakpointsCtrl::paintEvent(QPaintEvent * /*event*/)
@@ -653,10 +661,10 @@ void QDebugBreakpointsCtrl::paintEvent(QPaintEvent * /*event*/)
     painter.drawText(x, y, tr("Breakpts"));
     y += cyLine;
 
-    for (const EmulatorBreakpoint& bp : Emulator_GetCPUBreakpoints())
+    for (const EmulatorBreakpoint& bp : Emulator_GetBreakpoints())
     {
         painter.setPen(palette().color(bp.enabled ? QPalette::Normal : QPalette::Disabled, QPalette::Text));
-        painter.drawText(x, y, Emulator_BreakpointToString(bp).rightJustified(8));
+        painter.drawText(x, y, Emulator_BreakpointToString(bp).rightJustified(textWidth()));
         y += cyLine;
     }
 }

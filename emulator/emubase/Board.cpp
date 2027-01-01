@@ -116,6 +116,11 @@ void CMotherboard::SetInterruptCallback(INTERRUPTCALLBACK callback)
     m_pCPU->SetInterruptCallback(callback);
 }
 
+void CMotherboard::SetMemoryAccessCallback(MEMORYACCESSCALLBACK callback)
+{
+    m_pCPU->SetMemoryAccessCallback(callback);
+}
+
 void CMotherboard::Reset()
 {
     m_pCPU->Stop();
@@ -379,10 +384,12 @@ void CMotherboard::ResetFrame()
     m_teletypeTxCount = m_tapeReadError = 0;
     m_stepState = STEP_NONE;
     m_skipBreakpointPC = -1;
+    m_pCPU->ClearAccessStop();
 }
 
 void CMotherboard::StartStep()
 {
+    m_pCPU->ClearAccessStop();
     // In WAIT or between the T-bit traps there is nothing to execute: stop before the first instruction after it
     m_stepState = (m_pCPU->IsWaiting() || m_pCPU->IsInterruptRow()) ? STEP_EXECUTED : STEP_STARTED;
 }
@@ -434,6 +441,14 @@ FrameResult CMotherboard::SystemFrame()
     {
         for (; m_frameProcTicks < frameProcTicks; m_frameProcTicks++)  // CPU ticks
         {
+            // Also in WAIT and between the T-bit traps: an interrupt can write to the stack there
+            if (m_pCPU->IsAccessStop() && m_pCPU->GetInternalTick() == 0)
+            {
+                m_pCPU->ClearAccessStop();
+                SkipBreakpoint();
+                return FRAME_ACCESS;
+            }
+
             if (m_pCPU->IsInstructionStart())  // The only place to stop, nothing of this tick is done yet
             {
                 if (m_stepState == STEP_EXECUTED)

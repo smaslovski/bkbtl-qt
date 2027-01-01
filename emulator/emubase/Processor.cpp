@@ -172,6 +172,8 @@ CProcessor::CProcessor(CMotherboard* pBoard)
     m_pBoard = pBoard;
     m_pInstructionCallback = nullptr;
     m_pInterruptCallback = nullptr;
+    m_pAccessCallback = nullptr;
+    m_accessstop = m_interruptentry = false;
     ::memset(m_R, 0, sizeof(m_R));
     m_psw = 0340;
     m_okStopped = true;
@@ -330,7 +332,9 @@ void CProcessor::Execute()
                 // real BK hardware does not implement a separate console-mode entry for it.
                 // The microcode's write to 177716 sets its "write flag" (bit 2), which is how
                 // handlers tell a STOP key press from a genuine bus hang (BIT #4,@#177716).
+                m_interruptentry = true;
                 SetWord(0177716, 0210);
+                m_interruptentry = false;
                 intrVector = 0000004;  intrMode = false;
                 m_IRQ1rq = false;
             }
@@ -407,6 +411,7 @@ void CProcessor::Execute()
                 uint16_t oldpsw = m_psw;
                 uint16_t oldPc = GetPC();  // PC where the interrupt appears, for m_pInterruptCallback
                 m_psw &= ~0400;
+                m_interruptentry = true;
 
                 // Save PC/PSW to stack
                 SetSP(GetSP() - 2);
@@ -416,6 +421,7 @@ void CProcessor::Execute()
 
                 SetPC(GetWord(intrVector));
                 m_psw = GetWord(intrVector + 2) & 0377;
+                m_interruptentry = false;
                 m_okDoubleHangupArmed = false;  // Entry completed without a further fault
 
                 // The interrupt is taken when the new PC/PSW were loaded; on a bus fault it was not
@@ -512,6 +518,42 @@ void CProcessor::AssertIRQ1()
 
 //////////////////////////////////////////////////////////////////////
 
+
+uint16_t CProcessor::AccessMemory(uint16_t address, uint16_t value, bool okWrite, bool okByte)
+{
+    MemoryAccess access;
+    access.address = okByte ? address : (uint16_t)(address & ~1);
+    access.okWrite = okWrite;
+    access.okByte = okByte;
+    access.okInterrupt = m_interruptentry;
+    access.oldValue = m_pBoard->GetWordView(address & ~1, false, &access.addrtype);
+    if (okByte)
+        access.oldValue = (address & 1) ? access.oldValue >> 8 : access.oldValue & 0377;
+
+    const bool okErrorBefore = m_RPLYrq || m_RPL2rq;
+    if (okWrite && okByte)
+        m_pBoard->SetByte(address, (uint8_t)value);
+    else if (okWrite)
+        m_pBoard->SetWord(address, value);
+    else if (okByte)
+        value = m_pBoard->GetByte(address);
+    else
+        value = m_pBoard->GetWord(address);
+    access.value = value;
+    access.okError = !okErrorBefore && (m_RPLYrq || m_RPL2rq);
+
+    // Floppy registers are writable with the BASIC ROM over them, see CMotherboard::SetWord()
+    if (okWrite && !access.okError && (access.addrtype & ADDRTYPE_MASK) == ADDRTYPE_ROM)
+        access.addrtype = ADDRTYPE_IO;
+
+    // An immediate operand, like #5, is a part of the instruction; PC is already after it
+    if (!okWrite && !m_interruptentry && (address & ~1) == (uint16_t)(GetPC() - 2))
+        return value;
+
+    if ((*m_pAccessCallback)(this, access))
+        m_accessstop = true;
+    return value;
+}
 
 void CProcessor::FetchInstruction()
 {
@@ -2261,7 +2303,7 @@ uint16_t CProcessor::GetWordAddr(uint8_t meth, uint8_t reg)
         {
             uint16_t addr = GetReg(reg);
             SetReg(reg, addr + 2);
-            return GetWord(addr);
+            return (reg == 7) ? GetWordExec(addr) : GetWord(addr);
         }
     case 4: //-(R)
         SetReg(reg, GetReg(reg) - 2);
@@ -2274,13 +2316,13 @@ uint16_t CProcessor::GetWordAddr(uint8_t meth, uint8_t reg)
         }
     case 6: //d(R)
         {
-            uint16_t addr = GetWord(GetPC());
+            uint16_t addr = GetWordExec(GetPC());
             SetPC(GetPC() + 2);
             return GetReg(reg) + addr;
         }
     case 7: //@d(r)
         {
-            uint16_t addr = GetWord(GetPC());
+            uint16_t addr = GetWordExec(GetPC());
             SetPC(GetPC() + 2);
             addr = GetReg(reg) + addr;
             if (!m_RPLYrq)
@@ -2307,7 +2349,7 @@ uint16_t CProcessor::GetByteAddr(uint8_t meth, uint8_t reg)
     case 3:
         addr = GetReg(reg);
         SetReg(reg, addr + 2);
-        addr = GetWord(addr);
+        addr = (reg == 7) ? GetWordExec(addr) : GetWord(addr);
         break;
     case 4:
         SetReg(reg, GetReg(reg) - (reg < 6 ? 1 : 2));
@@ -2319,12 +2361,12 @@ uint16_t CProcessor::GetByteAddr(uint8_t meth, uint8_t reg)
         addr = GetWord(addr);
         break;
     case 6: //d(R)
-        addr = GetWord(GetPC());
+        addr = GetWordExec(GetPC());
         SetPC(GetPC() + 2);
         addr = GetReg(reg) + addr;
         break;
     case 7: //@d(r)
-        addr = GetWord(GetPC());
+        addr = GetWordExec(GetPC());
         SetPC(GetPC() + 2);
         addr = GetReg(reg) + addr;
         if (!m_RPLYrq) addr = GetWord(addr);

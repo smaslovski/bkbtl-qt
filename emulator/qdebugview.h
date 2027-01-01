@@ -145,6 +145,8 @@ class QDebugBreakpointsCtrl : public QDebugListCtrl
 public:
     QDebugBreakpointsCtrl(QDebugView *debugView);
 
+    static int textWidth();  // The longest breakpoint, in characters
+
 public slots:
     void removeAllBreakpoints();
 

@@ -1,6 +1,7 @@
 #ifndef QCONSOLEVIEW_H
 #define QCONSOLEVIEW_H
 
+#include "Emulator.h"
 #include <QWidget>
 #include <QStringList>
 #include "Common.h"
@@ -15,7 +16,7 @@ struct ConsoleCommandParams
 {
     QString     commandText;
     int         paramReg1;
-    int         paramPage;  // RAM page 0..7, or BREAKPOINT_ANYPAGE if not given
+    EmulatorBreakpoint paramBreakpoint;
     quint16     paramOct1, paramOct2;
 };
 
@@ -131,11 +132,11 @@ public:
     void cmdGotoMonitor(const ConsoleCommandParams& params);
     void cmdRunToAddress(const ConsoleCommandParams& params);
     void cmdRun(const ConsoleCommandParams& params);
-    void cmdSetBreakpointAtAddress(const ConsoleCommandParams& params);
+    void cmdSetBreakpoint(const ConsoleCommandParams& params);
     void cmdPrintAllBreakpoints(const ConsoleCommandParams& params);
-    void cmdRemoveBreakpointAtAddress(const ConsoleCommandParams& params);
+    void cmdRemoveBreakpoint(const ConsoleCommandParams& params);
     void cmdRemoveAllBreakpoints(const ConsoleCommandParams& params);
-    void cmdEnableBreakpointAtAddress(const ConsoleCommandParams& params);  // be, bd
+    void cmdEnableBreakpoint(const ConsoleCommandParams& params);  // be, bd
     void cmdEnableAllBreakpoints(const ConsoleCommandParams& params);
     void cmdPrintAllWatches(const ConsoleCommandParams& params);
     void cmdSetWatchAtAddress(const ConsoleCommandParams& params);

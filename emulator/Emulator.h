@@ -31,29 +31,57 @@ bool Emulator_Init();
 bool Emulator_InitConfiguration(BKConfiguration configuration);
 void Emulator_Done();
 
-// CPU breakpoints: stop before the instruction at the address
+// Breakpoints
+enum EmulatorBreakpointType
+{
+    BREAKPOINT_EXEC,    // Stop before the instruction at the address
+    BREAKPOINT_READ,    // Stop after the instruction, or the interrupt, which has read the memory or the port
+    BREAKPOINT_WRITE,   // The same for writing
+    BREAKPOINT_ACCESS,  // Reading or writing
+};
 const int BREAKPOINT_ANYPAGE = -1;
 
 struct EmulatorBreakpoint
 {
-    quint16 address;
+    EmulatorBreakpointType type;
+    quint16 address, endAddress;  // The range, both are included
     int     page;     // BK-0011M: stop only if this RAM page, 0..7, is mapped at the address; or BREAKPOINT_ANYPAGE
     bool    enabled;
     quint32 hits;     // How many times it has stopped the emulator
 };
 
-bool Emulator_AddCPUBreakpoint(quint16 address, int page = BREAKPOINT_ANYPAGE);  // Returns false if it is already in the list
-// For these two, BREAKPOINT_ANYPAGE means all the breakpoints at the address; return false if there are none
-bool Emulator_RemoveCPUBreakpoint(quint16 address, int page = BREAKPOINT_ANYPAGE);
-bool Emulator_EnableCPUBreakpoint(quint16 address, int page, bool enable);
+// Text form: [r|w|rw][page:]address[-endaddress], like 001000, 5:040000, w001000-001777.
+// Without the end address: one instruction; for the memory one word, or one byte if the address is odd
+QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint);
+bool Emulator_BreakpointFromString(const QString& text, EmulatorBreakpoint* pBreakpoint, QString* pError);  // pError is empty if the text doesn't look like a breakpoint
+
+bool Emulator_AddBreakpoint(const EmulatorBreakpoint& breakpoint);  // Returns false if it is already in the list
+// These two find the breakpoints by the type and the start address; without the page, or the end address,
+// all of them with this start; return false if there are none
+bool Emulator_RemoveBreakpoint(const EmulatorBreakpoint& breakpoint);
+bool Emulator_EnableBreakpoint(const EmulatorBreakpoint& breakpoint, bool enable);
 void Emulator_RemoveAllBreakpoints();
 void Emulator_EnableAllBreakpoints(bool enable);
-const QVector<EmulatorBreakpoint>& Emulator_GetCPUBreakpoints();
+const QVector<EmulatorBreakpoint>& Emulator_GetBreakpoints();
+
+// The same for the breakpoints on the instruction
+bool Emulator_AddCPUBreakpoint(quint16 address);
+bool Emulator_RemoveCPUBreakpoint(quint16 address);
 // The breakpoint for this address in the current memory mapping, nullptr if none; an enabled one if there are several
 const EmulatorBreakpoint* Emulator_FindCPUBreakpoint(quint16 address);
 bool Emulator_IsBreakpoint();  // There is an enabled breakpoint at the current PC
-QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint);  // Like 001000 or 5:040000
 void Emulator_SetTempCPUBreakpoint(quint16 address);  // Stop there once; 0177777 to cancel
+
+// What has happened at the memory breakpoint
+struct EmulatorMemoryStop
+{
+    EmulatorBreakpoint breakpoint;
+    quint16 instruction;  // Address of the instruction; for an interrupt, of the last one before it
+    QString text;         // The disassembled instruction
+    MemoryAccess access;
+};
+const EmulatorMemoryStop& Emulator_GetMemoryStop();  // Valid if the stop reason is STOP_MEMORY
+QString Emulator_MemoryStopToString(const EmulatorMemoryStop& stop);
 
 // Watches: addresses shown in the debug view with their values
 bool Emulator_AddWatch(quint16 address);
@@ -69,7 +97,8 @@ void Emulator_SetTrace(quint32 dwTrace);  // TRACE_XXX flags; the trace goes to 
 enum EmulatorStopReason
 {
     STOP_USER,        // Stopped with the menu, the toolbar, or by the emulator itself to load a state
-    STOP_BREAKPOINT,
+    STOP_BREAKPOINT,  // Before the instruction
+    STOP_MEMORY,      // After a memory or port access, see Emulator_GetMemoryStop()
     STOP_ADDRESS,     // Reached the address given to Emulator_SetTempCPUBreakpoint()
     STOP_STEP,        // Step Into or Step Over is done
 };

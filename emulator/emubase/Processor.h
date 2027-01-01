@@ -87,6 +87,9 @@ protected:
     CMotherboard* m_pBoard;
     INSTRUCTIONCALLBACK m_pInstructionCallback;  ///< Called before each instruction execution, nullptr = off
     INTERRUPTCALLBACK m_pInterruptCallback;      ///< Called when an interrupt is taken, nullptr = off
+    MEMORYACCESSCALLBACK m_pAccessCallback;
+    bool        m_accessstop;       // Stop after this instruction, asked by m_pAccessCallback
+    bool        m_interruptentry;   // Entering an interrupt, for m_pAccessCallback
 
 public:  // Register control
     uint16_t    GetPSW() const { return m_psw; }
@@ -143,6 +146,10 @@ public:  // Processor control
     void        SetInstructionCallback(INSTRUCTIONCALLBACK callback) { m_pInstructionCallback = callback; }
     /// \brief Assign callback for interrupts, nullptr to remove
     void        SetInterruptCallback(INTERRUPTCALLBACK callback) { m_pInterruptCallback = callback; }
+    // Assign callback for memory and port access, nullptr to remove
+    void        SetMemoryAccessCallback(MEMORYACCESSCALLBACK callback) { m_pAccessCallback = callback; }
+    bool        IsAccessStop() const { return m_accessstop; }  // The access callback has asked to stop
+    void        ClearAccessStop() { m_accessstop = false; }
 
 public:  // Saving/loading emulator status (pImage addresses up to 32 bytes)
     void        SaveToImage(uint8_t* pImage);
@@ -153,10 +160,11 @@ protected:  // Implementation
     void        TranslateInstruction();  // Execute the instruction
 protected:  // Implementation - memory access
     uint16_t    GetWordExec(uint16_t address) { return m_pBoard->GetWordExec(address); }
-    uint16_t    GetWord(uint16_t address) { return m_pBoard->GetWord(address); }
-    void        SetWord(uint16_t address, uint16_t word) { m_pBoard->SetWord(address, word); }
-    uint8_t     GetByte(uint16_t address) { return m_pBoard->GetByte(address); }
-    void        SetByte(uint16_t address, uint8_t byte) { m_pBoard->SetByte(address, byte); }
+    uint16_t    GetWord(uint16_t address) { return m_pAccessCallback == nullptr ? m_pBoard->GetWord(address) : AccessMemory(address, 0, false, false); }
+    void        SetWord(uint16_t address, uint16_t word) { if (m_pAccessCallback == nullptr) m_pBoard->SetWord(address, word); else AccessMemory(address, word, true, false); }
+    uint8_t     GetByte(uint16_t address) { return m_pAccessCallback == nullptr ? m_pBoard->GetByte(address) : (uint8_t)AccessMemory(address, 0, false, true); }
+    void        SetByte(uint16_t address, uint8_t byte) { if (m_pAccessCallback == nullptr) m_pBoard->SetByte(address, byte); else AccessMemory(address, byte, true, true); }
+    uint16_t    AccessMemory(uint16_t address, uint16_t value, bool okWrite, bool okByte);  // The same with the callback
 
 protected:  // PSW bits calculations
     bool static CheckForNegative(uint8_t byte) { return (byte & 0200) != 0; }

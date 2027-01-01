@@ -75,13 +75,13 @@ bool QEmulator::isBreakpoint()
 }
 QScriptValue QEmulator::getCPUBreakpoints()
 {
-    const QVector<EmulatorBreakpoint>& bps = Emulator_GetCPUBreakpoints();
-
     QScriptEngine* engine = m_window->getEngine();
-    QScriptValue list = engine->newArray(bps.size());
-    for (int i = 0; i < bps.size(); i++)
+    QScriptValue list = engine->newArray();
+    int count = 0;
+    for (const EmulatorBreakpoint& bp : Emulator_GetBreakpoints())
     {
-        list.setProperty(i, engine->newVariant(bps.at(i).address));
+        if (bp.type == BREAKPOINT_EXEC)
+            list.setProperty(count++, engine->newVariant(bp.address));
     }
     return list;
 }

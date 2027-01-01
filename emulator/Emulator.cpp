@@ -38,6 +38,7 @@ static QVector<EmulatorBreakpoint> m_EmulatorBreakpoints;
 static quint16 m_wEmulatorTempCPUBreakpoint = 0177777;
 static bool m_okEmulatorStepOver = false;  // The temporary breakpoint is the end of Step Over
 static EmulatorStopReason m_EmulatorStopReason = STOP_USER;
+static EmulatorMemoryStop m_EmulatorMemoryStop;
 int m_wEmulatorWatchesCount = 0;
 quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 0177777, the end of the list
 
@@ -202,16 +203,18 @@ static void Emulator_SaveBreakpoints()
 static void Emulator_LoadBreakpoints()
 {
     Emulator_RemoveAllBreakpoints();
-    const QStringList list = Settings_GetDebugBreakpoints();
-    for (const QString& item : list)
+    for (QString item : Settings_GetDebugBreakpoints())
     {
-        QRegularExpressionMatch match = QRegularExpression("^(?:([0-7]):)?([0-7]{1,6})( off)?$").match(item);
-        uint address = match.captured(2).toUInt(nullptr, 8);
-        if (!match.hasMatch() || address > 0177777)
-            continue;
-        int page = match.captured(1).isEmpty() ? BREAKPOINT_ANYPAGE : match.captured(1).toInt();
-        if (Emulator_AddCPUBreakpoint((quint16)address, page))
-            m_EmulatorBreakpoints.last().enabled = match.captured(3).isEmpty();
+        bool okOff = item.endsWith(" off");
+        if (okOff)
+            item.chop(4);
+        EmulatorBreakpoint bp;
+        QString error;
+        if (Emulator_BreakpointFromString(item, &bp, &error))
+        {
+            bp.enabled = !okOff;
+            Emulator_AddBreakpoint(bp);
+        }
     }
 }
 
@@ -462,10 +465,17 @@ void Emulator_Stop(EmulatorStopReason reason)
         switch (reason)
         {
         case STOP_BREAKPOINT: message = QCoreApplication::translate("Emulator", "  Stopped at %1: breakpoint."); break;
+        case STOP_MEMORY:
+            message = QCoreApplication::translate("Emulator", "  Stopped at %1: breakpoint %2.")
+                    .arg("%1", Emulator_BreakpointToString(m_EmulatorMemoryStop.breakpoint));
+            break;
         case STOP_ADDRESS:    message = QCoreApplication::translate("Emulator", "  Stopped at %1: address reached."); break;
         default:              message = QCoreApplication::translate("Emulator", "  Stopped at %1 by user."); break;
         }
-        Global_getMainWindow()->consolePrint(message.arg(g_pBoard->GetCPU()->GetPC(), 6, 8, QLatin1Char('0')));
+        message = message.arg(g_pBoard->GetCPU()->GetPC(), 6, 8, QLatin1Char('0'));
+        if (reason == STOP_MEMORY)
+            message += "\r\n  " + Emulator_MemoryStopToString(m_EmulatorMemoryStop);
+        Global_getMainWindow()->consolePrint(message);
     }
 
     // Set title bar text
@@ -484,9 +494,10 @@ EmulatorStopReason Emulator_GetStopReason()
 
 static void Emulator_FrameCompleted();
 static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* pProc, uint16_t address);
+static bool CALLBACK Emulator_MemoryAccess_Callback(const CProcessor* pProc, const MemoryAccess& access);
 
 // Run the next frame, or the rest of the current one
-static FrameResult Emulator_RunFrame()
+static FrameResult Emulator_RunFrame(bool okStepInto = false)
 {
     if (g_pBoard->IsFrameStart())
         Emulator_ProcessKeyEvent();
@@ -494,7 +505,14 @@ static FrameResult Emulator_RunFrame()
     bool okBreakpoints = !m_EmulatorBreakpoints.isEmpty() || m_wEmulatorTempCPUBreakpoint != 0177777;
     g_pBoard->SetBreakpointCallback(okBreakpoints ? Emulator_Breakpoint_Callback : nullptr);
 
+    bool okMemory = false;
+    for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
+        okMemory = okMemory || (bp.type != BREAKPOINT_EXEC && bp.enabled);
+    g_pBoard->SetMemoryAccessCallback(okMemory && !okStepInto ? Emulator_MemoryAccess_Callback : nullptr);
+
     FrameResult result = g_pBoard->SystemFrame();
+    if (result == FRAME_ACCESS)
+        m_EmulatorStopReason = STOP_MEMORY;
     if (result == FRAME_COMPLETED)
         Emulator_FrameCompleted();
     return result;
@@ -504,7 +522,7 @@ void Emulator_StepInto()
 {
     g_pBoard->StartStep();
     bool okWasWaiting = false;
-    while (Emulator_RunFrame() == FRAME_COMPLETED)
+    while (Emulator_RunFrame(true) == FRAME_COMPLETED)
     {
         // The interrupt may never come, or the interrupts may never end: don't wait longer than one whole frame
         const CProcessor* pProc = g_pBoard->GetCPU();
@@ -558,23 +576,100 @@ void Emulator_Reset()
     Global_UpdateAllViews();
 }
 
-bool Emulator_AddCPUBreakpoint(quint16 address, int page)
+// The end address of the breakpoint set without it: a word of the memory, if the address is even
+static quint16 Emulator_GetDefaultEnd(EmulatorBreakpointType type, quint16 address)
+{
+    return type == BREAKPOINT_EXEC ? address : (quint16)(address | 1);
+}
+static const char* const BREAKPOINT_PREFIX[] = { "", "r", "w", "rw" };
+
+QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint)
+{
+    QString text = BREAKPOINT_PREFIX[breakpoint.type];
+    if (breakpoint.page != BREAKPOINT_ANYPAGE)
+        text += QString("%1:").arg(breakpoint.page);
+    text += QString("%1").arg(breakpoint.address, 6, 8, QLatin1Char('0'));
+    if (breakpoint.endAddress != Emulator_GetDefaultEnd(breakpoint.type, breakpoint.address))
+        text += QString("-%1").arg(breakpoint.endAddress, 6, 8, QLatin1Char('0'));
+    return text;
+}
+bool Emulator_BreakpointFromString(const QString& text, EmulatorBreakpoint* pBreakpoint, QString* pError)
+{
+    pError->clear();
+    static const QRegularExpression regex("^\\s*(rw|r|w)?\\s*(?:(\\d\\w*):)?(\\d\\w*)(?:-(\\d\\w*))?\\s*$");
+    const QRegularExpressionMatch match = regex.match(text);
+    if (!match.hasMatch())
+        return false;
+
+    EmulatorBreakpoint bp = { BREAKPOINT_EXEC, 0, 0, BREAKPOINT_ANYPAGE, true, 0 };
+    for (int type = BREAKPOINT_READ; type <= BREAKPOINT_ACCESS; type++)
+    {
+        if (match.captured(1) == BREAKPOINT_PREFIX[type])
+            bp.type = (EmulatorBreakpointType)type;
+    }
+
+    bool ok;
+    if (!match.captured(2).isEmpty())
+    {
+        bp.page = match.captured(2).toInt(&ok, 8);
+        if (!ok || bp.page > 7)
+        {
+            *pError = QCoreApplication::translate("Emulator", "Invalid memory page: %1, 0..7 expected.").arg(match.captured(2));
+            return false;
+        }
+    }
+    const bool okRange = !match.captured(4).isEmpty();
+    quint16* const addresses[2] = { &bp.address, &bp.endAddress };
+    for (int i = 0; i < (okRange ? 2 : 1); i++)
+    {
+        *addresses[i] = match.captured(3 + i).toUShort(&ok, 8);
+        if (!ok)
+        {
+            *pError = QCoreApplication::translate("Emulator", "Invalid value: %1, octal 0..177777 expected.").arg(match.captured(3 + i));
+            return false;
+        }
+    }
+    if (!okRange)
+        bp.endAddress = Emulator_GetDefaultEnd(bp.type, bp.address);
+    if (bp.endAddress < bp.address)
+    {
+        *pError = QCoreApplication::translate("Emulator", "The end address is less than the start address.");
+        return false;
+    }
+    if (bp.page != BREAKPOINT_ANYPAGE && (bp.address < 0040000 || bp.endAddress >= 0140000))
+    {
+        *pError = QCoreApplication::translate("Emulator", "The memory pages are at addresses 040000..137777 only.");
+        return false;
+    }
+    *pBreakpoint = bp;
+    return true;
+}
+
+bool Emulator_AddBreakpoint(const EmulatorBreakpoint& breakpoint)
 {
     for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
     {
-        if (bp.address == address && bp.page == page)
+        if (bp.type == breakpoint.type && bp.page == breakpoint.page &&
+            bp.address == breakpoint.address && bp.endAddress == breakpoint.endAddress)
             return false;  // Already in the list
     }
-    m_EmulatorBreakpoints.append({ address, page, true, 0 });
+    m_EmulatorBreakpoints.append(breakpoint);
     return true;
 }
-bool Emulator_RemoveCPUBreakpoint(quint16 address, int page)
+// For the commands which remove or enable the breakpoints
+static bool Emulator_IsSameBreakpoint(const EmulatorBreakpoint& bp, const EmulatorBreakpoint& wanted)
 {
+    return bp.type == wanted.type && bp.address == wanted.address &&
+            (wanted.page == BREAKPOINT_ANYPAGE || bp.page == wanted.page) &&
+            (wanted.endAddress == Emulator_GetDefaultEnd(wanted.type, wanted.address) || bp.endAddress == wanted.endAddress);
+}
+bool Emulator_RemoveBreakpoint(const EmulatorBreakpoint& breakpoint)
+{
+    const EmulatorBreakpoint wanted = breakpoint;  // It can be in the list
     bool result = false;
     for (int i = m_EmulatorBreakpoints.size() - 1; i >= 0; i--)
     {
-        const EmulatorBreakpoint& bp = m_EmulatorBreakpoints.at(i);
-        if (bp.address == address && (page == BREAKPOINT_ANYPAGE || bp.page == page))
+        if (Emulator_IsSameBreakpoint(m_EmulatorBreakpoints.at(i), wanted))
         {
             m_EmulatorBreakpoints.remove(i);
             result = true;
@@ -582,18 +677,26 @@ bool Emulator_RemoveCPUBreakpoint(quint16 address, int page)
     }
     return result;
 }
-bool Emulator_EnableCPUBreakpoint(quint16 address, int page, bool enable)
+bool Emulator_EnableBreakpoint(const EmulatorBreakpoint& breakpoint, bool enable)
 {
     bool result = false;
     for (EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
     {
-        if (bp.address == address && (page == BREAKPOINT_ANYPAGE || bp.page == page))
+        if (Emulator_IsSameBreakpoint(bp, breakpoint))
         {
             bp.enabled = enable;
             result = true;
         }
     }
     return result;
+}
+bool Emulator_AddCPUBreakpoint(quint16 address)
+{
+    return Emulator_AddBreakpoint({ BREAKPOINT_EXEC, address, address, BREAKPOINT_ANYPAGE, true, 0 });
+}
+bool Emulator_RemoveCPUBreakpoint(quint16 address)
+{
+    return Emulator_RemoveBreakpoint({ BREAKPOINT_EXEC, address, address, BREAKPOINT_ANYPAGE, true, 0 });
 }
 void Emulator_RemoveAllBreakpoints()
 {
@@ -604,7 +707,7 @@ void Emulator_EnableAllBreakpoints(bool enable)
     for (EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
         bp.enabled = enable;
 }
-const QVector<EmulatorBreakpoint>& Emulator_GetCPUBreakpoints()
+const QVector<EmulatorBreakpoint>& Emulator_GetBreakpoints()
 {
     return m_EmulatorBreakpoints;
 }
@@ -613,7 +716,8 @@ const EmulatorBreakpoint* Emulator_FindCPUBreakpoint(quint16 address)
     const EmulatorBreakpoint* pFound = nullptr;
     for (const EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
     {
-        if (bp.address != address || (pFound != nullptr && !bp.enabled))
+        if (bp.type != BREAKPOINT_EXEC || address < bp.address || address > bp.endAddress ||
+            (pFound != nullptr && !bp.enabled))
             continue;
         if (bp.page != BREAKPOINT_ANYPAGE)
         {
@@ -633,11 +737,6 @@ bool Emulator_IsBreakpoint()
 {
     const EmulatorBreakpoint* pbp = Emulator_FindCPUBreakpoint(g_pBoard->GetCPU()->GetPC());
     return pbp != nullptr && pbp->enabled;
-}
-QString Emulator_BreakpointToString(const EmulatorBreakpoint& breakpoint)
-{
-    QString address = QString("%1").arg(breakpoint.address, 6, 8, QLatin1Char('0'));
-    return breakpoint.page == BREAKPOINT_ANYPAGE ? address : QString("%1:%2").arg(breakpoint.page).arg(address);
 }
 void Emulator_SetTempCPUBreakpoint(quint16 address)
 {
@@ -660,6 +759,79 @@ static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* /*pProc*/, u
         return true;
     }
     return false;
+}
+
+// Called after each memory or port access of the program; returns true to stop after the instruction
+static bool CALLBACK Emulator_MemoryAccess_Callback(const CProcessor* pProc, const MemoryAccess& access)
+{
+    // One stop for an instruction; if it has read and then written, show the writing
+    if (pProc->IsAccessStop() && (m_EmulatorMemoryStop.access.okWrite || !access.okWrite))
+        return true;
+
+    const int first = access.address, last = first + (access.okByte ? 0 : 1);
+    for (EmulatorBreakpoint& bp : m_EmulatorBreakpoints)
+    {
+        if (!bp.enabled || bp.type == BREAKPOINT_EXEC || bp.type == (access.okWrite ? BREAKPOINT_READ : BREAKPOINT_WRITE))
+            continue;
+        if (last < bp.address || first > bp.endAddress)
+            continue;
+        if (bp.page != BREAKPOINT_ANYPAGE)
+        {
+            bool okBk11 = (g_pBoard->GetConfiguration() & BK_COPT_BK0011) != 0;
+            if (!okBk11 || (access.addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM || (access.addrtype & ADDRTYPE_RAMMASK) != bp.page)
+                continue;
+        }
+
+        bp.hits++;
+        m_EmulatorMemoryStop.breakpoint = bp;
+        m_EmulatorMemoryStop.access = access;
+        m_EmulatorMemoryStop.instruction = pProc->GetInstructionPC();
+        quint16 memory[3];
+        int addrtype;
+        for (int i = 0; i < 3; i++)
+            memory[i] = g_pBoard->GetWordView((quint16)(m_EmulatorMemoryStop.instruction + i * 2), true, &addrtype);
+        char strInstr[8];
+        char strArgs[32];
+        DisassembleInstruction(memory, m_EmulatorMemoryStop.instruction, strInstr, strArgs);
+        m_EmulatorMemoryStop.text = QString("%1 %2").arg(strInstr, strArgs).trimmed();
+        return true;
+    }
+    return false;
+}
+
+const EmulatorMemoryStop& Emulator_GetMemoryStop()
+{
+    return m_EmulatorMemoryStop;
+}
+// Like: 001002 MOV R0, @#001000 wrote 001000: 000005 -> 000006
+QString Emulator_MemoryStopToString(const EmulatorMemoryStop& stop)
+{
+    const MemoryAccess& access = stop.access;
+    const int addrtype = access.addrtype & ADDRTYPE_MASK;
+    auto octal = [](int value, int width) { return QString("%1").arg(value, width, 8, QLatin1Char('0')); };
+    const int width = access.okByte ? 3 : 6;
+
+    QString place = octal(access.address, 6);
+    if (addrtype == ADDRTYPE_IO)
+        place = QCoreApplication::translate("Emulator", "port %1").arg(place);
+    else if (addrtype == ADDRTYPE_RAM && access.address >= 0040000 && (g_pBoard->GetConfiguration() & BK_COPT_BK0011) != 0)
+        place = QString("%1:%2").arg(access.addrtype & ADDRTYPE_RAMMASK).arg(place);
+
+    QString text = stop.access.okInterrupt
+            ? QCoreApplication::translate("Emulator", "Interrupt after %1").arg(octal(stop.instruction, 6))
+            : octal(stop.instruction, 6) + " " + stop.text;
+    text += " " + (access.okWrite ? QCoreApplication::translate("Emulator", "wrote") : QCoreApplication::translate("Emulator", "read"));
+    text += " " + place;
+    if (access.okError)
+    {
+        if (access.okWrite)
+            text += ": " + octal(access.value, width);
+        return text + QCoreApplication::translate("Emulator", ", bus error");
+    }
+    text += ": ";
+    if (access.okWrite && addrtype != ADDRTYPE_IO)
+        text += octal(access.oldValue, width) + " -> ";
+    return text + octal(access.value, width);
 }
 
 bool Emulator_AddWatch(quint16 address)
@@ -813,7 +985,7 @@ void Emulator_SetTrace(quint32 dwTrace)
 
 bool Emulator_SystemFrame()
 {
-    return Emulator_RunFrame() == FRAME_COMPLETED;  // Otherwise Emulator_Breakpoint_Callback() has set the stop reason
+    return Emulator_RunFrame() == FRAME_COMPLETED;  // Otherwise the stop reason is already set
 }
 
 // The work to do after each completed frame
