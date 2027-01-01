@@ -1560,6 +1560,8 @@ bool QConsoleView::replaceLabels(QString &command)
         QString address = QString("%1").arg(place.address, 6, 8, QLatin1Char('0'));
         if (place.page != BREAKPOINT_ANYPAGE && regexBreakpoint.match(command.left(match.capturedStart())).hasMatch())
             address = QString("%1:%2").arg(place.page).arg(address);  // Only the breakpoints have the page
+        else if (command.startsWith("h"))
+            address = QString("%1").arg(place.address, 6, 16, QLatin1Char('0'));
         command.replace(match.capturedStart(), match.capturedLength(), address);
     }
     return true;
