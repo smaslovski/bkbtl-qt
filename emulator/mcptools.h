@@ -26,6 +26,7 @@ struct McpToolResult
     bool error;
     QByteArray png;   // Picture, empty if none
     int waitSeconds;  // > 0: answer with McpTools_GetStopText() when the emulator stops, or when the time is over
+    bool waitKeys;    // The same, but until the keys are pressed, and the answer is McpTools_GetKeysResult()
 };
 
 QString McpTools_GetInstructions();  // For the assistant: how to use the tools
@@ -33,5 +34,11 @@ QJsonArray McpTools_GetList();
 bool McpTools_Exists(const QString& name);
 McpToolResult McpTools_Call(const QString& name, const QJsonObject& arguments);
 QString McpTools_GetStopText();      // Why the emulator has stopped, if it has, and its state
+
+// The keys, which are pressed while the program runs in real time
+void McpTools_ProcessKeys();         // Call it before each frame
+bool McpTools_IsKeysOver();          // All are pressed, or it is not possible to continue
+McpToolResult McpTools_GetKeysResult();
+void McpTools_CancelKeys();
 
 #endif // MCPTOOLS_H

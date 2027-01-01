@@ -16,6 +16,7 @@
 #include "main.h"
 #include "mainwindow.h"
 #include "mcpserver.h"
+#include "mcptools.h"
 #include "ui_mainwindow.h"
 #include "qdialogs.h"
 #include "qscreen.h"
@@ -668,6 +669,7 @@ void MainWindow::emulatorFrame()
     int framesRun = 0;
     for (int i = 0; i < framesToRun; i++)
     {
+        McpTools_ProcessKeys();
         if (!Emulator_SystemFrame())
         {
             Emulator_Stop(Emulator_GetStopReason());  // Breakpoint hit

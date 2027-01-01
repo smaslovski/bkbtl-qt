@@ -96,7 +96,7 @@ void McpServer::acceptConnections()
             socket->deleteLater();
             continue;
         }
-        Connection connection = { QByteArray(), true, false, QJsonValue(), false, 0 };
+        Connection connection = { QByteArray(), true, false, false, QJsonValue(), false, 0 };
         m_connections.insert(socket, connection);
         QObject::connect(socket, SIGNAL(readyRead()), this, SLOT(readRequests()));
         QObject::connect(socket, SIGNAL(disconnected()), this, SLOT(connectionClosed()));
@@ -106,7 +106,9 @@ void McpServer::acceptConnections()
 void McpServer::connectionClosed()
 {
     QTcpSocket* socket = static_cast<QTcpSocket*>(sender());
-    m_connections.remove(socket);  // Also cancels the waiting
+    const Connection connection = m_connections.take(socket);  // Also cancels the waiting
+    if (connection.waiting && connection.waitKeys)
+        McpTools_CancelKeys();
     socket->deleteLater();
 }
 
@@ -356,6 +358,7 @@ void McpServer::callTool(QTcpSocket* socket, const QJsonValue& id, bool modern, 
     {
         Connection& connection = m_connections[socket];
         connection.waiting = true;
+        connection.waitKeys = result.waitKeys;
         connection.id = id;
         connection.modern = modern;
         connection.deadline = m_time.elapsed() + result.waitSeconds * 1000;
@@ -373,13 +376,15 @@ void McpServer::checkWaiting()
         if (!m_connections.contains(socket) || !m_connections[socket].waiting)
             continue;
         Connection& connection = m_connections[socket];
-        if (g_okEmulatorRunning && m_time.elapsed() < connection.deadline)
+        const bool okKeys = connection.waitKeys;
+        if (!(okKeys ? McpTools_IsKeysOver() : !g_okEmulatorRunning) && m_time.elapsed() < connection.deadline)
         {
             okWaiting = true;
             continue;
         }
         connection.waiting = false;
-        sendResult(socket, connection.id, connection.modern, MakeToolResult({ McpTools_GetStopText(), false, QByteArray(), 0 }));
+        sendResult(socket, connection.id, connection.modern, MakeToolResult(okKeys ? McpTools_GetKeysResult()
+                : McpToolResult { McpTools_GetStopText(), false, QByteArray(), 0, false }));
         processBuffer(socket);  // The next requests could come meanwhile
         okWaiting = okWaiting || (m_connections.contains(socket) && m_connections[socket].waiting);
     }

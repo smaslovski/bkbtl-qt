@@ -60,8 +60,8 @@ private:
     {
         QByteArray buffer;
         bool keepAlive;
-        // The tool "wait": the answer comes when the emulator stops, or after the time limit
-        bool waiting;
+        // The answer comes later: when the emulator stops, or the keys are pressed, or after the time limit
+        bool waiting, waitKeys;
         QJsonValue id;
         bool modern;
         qint64 deadline;

@@ -22,13 +22,14 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include <QJsonDocument>
 #include "analysis.h"
 #include "Emulator.h"
+#include "faketape.h"
 #include "mainwindow.h"
 #include "mcptools.h"
 
 const int MCP_MAXFRAMES = 30000;    // 10 minutes of the BK time
 const int MCP_MAXRUNTIME = 30000;   // Milliseconds of the real time: the window doesn't respond meanwhile
 const int MCP_MAXWAIT = 300;        // Seconds
-const int MCP_MAXTEXT = 1000;       // Characters to type
+const int MCP_MAXKEYFRAMES = 6000;  // The longest typing, 2 minutes
 const int MCP_KEYFRAMES = 3;        // How long a key is pressed, and the pause after it
 
 static const char* const MCP_INSTRUCTIONS =
@@ -153,6 +154,7 @@ static bool RunFrames(int* pFrames)
     bool result = true;
     for (; *pFrames > 0 && timer.elapsed() < MCP_MAXRUNTIME; (*pFrames)--)
     {
+        McpTools_ProcessKeys();
         if (!Emulator_SystemFrame())
         {
             Emulator_Stop(Emulator_GetStopReason());
@@ -364,35 +366,110 @@ static int CharToBkCode(QChar ch, bool* pRussian)
     return -1;
 }
 
-// Returns false if the emulator has stopped by itself
-static bool PressKey(quint8 scan, quint8 modifiers, int frames)
+// The keys to press one after another. McpTools_ProcessKeys() goes through them, one step for each frame.
+// If the program runs in real time, it does so meanwhile too: the user sees and hears it as usual
+struct KeyStep
 {
-    int left = frames;
-    Emulator_KeyEvent(scan, true, modifiers);
-    const bool result = RunFrames(&left);
-    Emulator_KeyEvent(scan, false, modifiers);
-    left = MCP_KEYFRAMES;
-    return result && RunFrames(&left);
+    quint8 scan, modifiers;
+    int frames;     // How long it is pressed
+    QString label;  // For the message, if it is interrupted; empty for the changes of the keyboard mode
+};
+static QVector<KeyStep> m_keySteps;
+static int m_keyStep = 0;
+static int m_keyFrame = 0;  // Frames since the key was pressed
+static bool m_okKeyDown = false;
+
+static void AddKey(quint8 scan, quint8 modifiers, int frames, const QString& label)
+{
+    m_keySteps.append({ scan, modifiers, frames, label });
 }
-// Set the modes of the keyboard, only if they are different: ЗАГЛ/СТР, РУС/ЛАТ
-static bool SetKeyboardMode(bool russian, bool lower)
+// Change the modes of the keyboard, only if they are different: ЗАГЛ/СТР, РУС/ЛАТ
+static void AddKeyboardMode(bool russian, bool lower, bool* pRussian, bool* pLower)
 {
-    if (g_pBoard->IsKeyboardRussian() != russian && !PressKey(russian ? 0016 : 0017, 0, MCP_KEYFRAMES))
-        return false;
-    return g_pBoard->IsKeyboardLower() == lower || PressKey(lower ? BK_KEY_LOWER : BK_KEY_UPPER, 0, MCP_KEYFRAMES);
+    if (*pRussian != russian)
+        AddKey(russian ? 0016 : 0017, 0, MCP_KEYFRAMES, QString());
+    if (*pLower != lower)
+        AddKey(lower ? BK_KEY_LOWER : BK_KEY_UPPER, 0, MCP_KEYFRAMES, QString());
+    *pRussian = russian;
+    *pLower = lower;
 }
 
-// The program runs while the keys are pressed; after that it is paused, if it was paused before
-static void FinishTyping(bool okWasRunning, bool okCompleted, const QString& done, McpToolResult& result)
+static bool IsPressingKeys()
 {
-    if (!okCompleted)
+    return m_keyStep < m_keySteps.size();
+}
+
+void McpTools_ProcessKeys()
+{
+    if (!IsPressingKeys())
+        return;
+    const KeyStep& step = m_keySteps[m_keyStep];
+    if (m_keyFrame == 0)
+        Emulator_KeyEvent(step.scan, true, step.modifiers);
+    else if (m_keyFrame == step.frames)
+        Emulator_KeyEvent(step.scan, false, step.modifiers);
+    m_okKeyDown = m_keyFrame < step.frames;
+    m_keyFrame++;
+    if (m_keyFrame >= step.frames + MCP_KEYFRAMES)
     {
-        Fail(result, "Interrupted, typed before that: " + (done.isEmpty() ? QString("nothing") : done) + "\n" + McpTools_GetStopText());
+        m_keyFrame = 0;
+        m_keyStep++;
+    }
+}
+
+void McpTools_CancelKeys()
+{
+    if (IsPressingKeys() && m_okKeyDown)
+        Emulator_KeyEvent(m_keySteps[m_keyStep].scan, false, m_keySteps[m_keyStep].modifiers);
+    m_keySteps.clear();
+    m_keyStep = m_keyFrame = 0;
+    m_okKeyDown = false;
+}
+
+bool McpTools_IsKeysOver()
+{
+    return !IsPressingKeys() || !g_okEmulatorRunning || FakeTape_IsBusy();
+}
+
+McpToolResult McpTools_GetKeysResult()
+{
+    McpToolResult result = { QString(), false, QByteArray(), 0, false };
+    if (!IsPressingKeys())
+        result.text = "Done. " + McpTools_GetStopText();
+    else
+    {
+        QString done;
+        for (int i = 0; i < m_keyStep; i++)
+            done += m_keySteps[i].label;
+        Fail(result, "Interrupted, typed before that: " + (done.isEmpty() ? QString("nothing") : done) + "\n"
+                + (FakeTape_IsBusy() ? QString("The program uses the tape, the user has to choose the file in the dialog.\n") : QString())
+                + McpTools_GetStopText());
+    }
+    McpTools_CancelKeys();
+    return result;
+}
+
+static void StartKeys(McpToolResult& result)
+{
+    int frames = 0;
+    for (const KeyStep& step : m_keySteps)
+        frames += step.frames + MCP_KEYFRAMES;
+    if (frames > MCP_MAXKEYFRAMES)
+    {
+        m_keySteps.clear();
+        Fail(result, QString("It takes %1 frames, and the limit is %2: split it into parts").arg(frames).arg(MCP_MAXKEYFRAMES));
         return;
     }
-    if (!okWasRunning)
+    if (g_okEmulatorRunning)
+    {
+        result.waitKeys = true;
+        result.waitSeconds = frames * 2 / FRAMERATE + 10;  // Twice the needed time, if this computer is slow
+        return;
+    }
+    Emulator_Start();
+    if (RunFrames(&frames))
         Emulator_Stop(STOP_TIME);
-    result.text = "Done. " + McpTools_GetStopText();
+    result = McpTools_GetKeysResult();
 }
 
 static void Tool_TypeText(const QJsonObject& args, McpToolResult& result)
@@ -407,44 +484,36 @@ static void Tool_TypeText(const QJsonObject& args, McpToolResult& result)
             return;
         }
     }
-    if (text.isEmpty() || text.length() > MCP_MAXTEXT)
+    if (text.isEmpty())
     {
-        Fail(result, QString("The text must have 1..%1 characters").arg(MCP_MAXTEXT));
+        Fail(result, "The text is empty");
         return;
     }
 
-    const bool okWasRunning = g_okEmulatorRunning;
-    if (!okWasRunning)
-        Emulator_Start();
     const bool oldRussian = g_pBoard->IsKeyboardRussian(), oldLower = g_pBoard->IsKeyboardLower();
-    bool ok = true;
-    int i = 0;
-    for (; i < text.length() && ok; i++)
+    bool nowRussian = oldRussian, nowLower = oldLower;
+    for (const QChar ch : text)
     {
-        int code = CharToBkCode(text[i], &russian);
+        int code = CharToBkCode(ch, &russian);
         if (code >= 0100)
         {
             // The letters. Small Latin ones have bit 040, the Russian ones are the other way round
-            ok = SetKeyboardMode(russian, ((code & 040) != 0) != russian);
+            AddKeyboardMode(russian, ((code & 040) != 0) != russian, &nowRussian, &nowLower);
             code &= ~040;
         }
-        ok = ok && PressKey((quint8)code, 0, MCP_KEYFRAMES);
+        AddKey((quint8)code, 0, MCP_KEYFRAMES, ch);
     }
-    const QString done = text.left(ok ? i : i - 1);
-    ok = ok && SetKeyboardMode(oldRussian, oldLower);
-    FinishTyping(okWasRunning, ok, done, result);
+    AddKeyboardMode(oldRussian, oldLower, &nowRussian, &nowLower);
+    StartKeys(result);
 }
 
 static void Tool_PressKeys(const QJsonObject& args, McpToolResult& result)
 {
-    struct Key { quint8 scan, modifiers; };
-    QVector<Key> keys;
-    QStringList names;
+    const int frames = args.value("frames").toInt(MCP_KEYFRAMES);
     for (const QJsonValue& value : args.value("keys").toArray())
     {
         QString name = value.toString();
-        names.append(name);
-        Key key = { 0, 0 };
+        quint8 scan = 0, keyModifiers = 0;
         static const struct { const char* name; quint8 modifier; } MODIFIERS[] =
         {
             { "ar2+", BK_KEYMOD_AR2 }, { "shift+", BK_KEYMOD_SHIFT }, { "su+", BK_KEYMOD_SU },
@@ -453,33 +522,26 @@ static void Tool_PressKeys(const QJsonObject& args, McpToolResult& result)
         {
             if (name.startsWith(item.name))
             {
-                key.modifiers |= item.modifier;
+                keyModifiers |= item.modifier;
                 name = name.mid((int)strlen(item.name));
             }
         }
         for (const auto& item : KEYS)
         {
             if (name == item.name)
-                key.scan = item.scan;
+                scan = item.scan;
         }
         if (name.length() == 1 && name[0].unicode() > 32 && name[0].unicode() < 127)
-            key.scan = (quint8)(name[0].isLower() ? name[0].unicode() - 040 : name[0].unicode());
-        if (key.scan == 0)
+            scan = (quint8)(name[0].isLower() ? name[0].unicode() - 040 : name[0].unicode());
+        if (scan == 0)
         {
-            Fail(result, "Unknown key: " + names.last());
+            m_keySteps.clear();
+            Fail(result, "Unknown key: " + value.toString());
             return;
         }
-        keys.append(key);
+        AddKey(scan, keyModifiers, frames, value.toString() + " ");
     }
-
-    const bool okWasRunning = g_okEmulatorRunning;
-    if (!okWasRunning)
-        Emulator_Start();
-    bool ok = true;
-    int i = 0;
-    for (; i < keys.size() && ok; i++)
-        ok = PressKey(keys[i].scan, keys[i].modifiers, args.value("frames").toInt(MCP_KEYFRAMES));
-    FinishTyping(okWasRunning, ok, names.mid(0, ok ? i : i - 1).join(" "), result);
+    StartKeys(result);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -758,14 +820,16 @@ static const McpTool TOOLS[] =
     {
         "type_text", false,
         "Type the text on the BK keyboard, Latin or Russian; a new line is the key ENTER. The program runs while the keys are pressed, "
-        "6 frames for each; a paused one is paused again after that.",
+        "6 frames for each: in real time if it was running, otherwise fast, and then it is paused again.",
         "{\"text\": {\"type\": \"string\"}}", "[\"text\"]", Tool_TypeText
     },
     {
         "press_keys", false,
         "Press the keys one after another. Names: enter space backspace tab left right up down rus lat lower upper stop kt sbr vs insert delete repeat "
         "joy_left joy_right joy_up joy_down joy_button1..joy_button4, or one character of the key, like A or 1. "
-        "With a modifier: ar2+1, shift+1, su+C. stop is the key СТОП, it interrupts the program. The program runs meanwhile, as in type_text.",
+        "With a modifier: ar2+1, shift+1, su+C. stop is the key СТОП, it interrupts the program. The program runs meanwhile, as in type_text. "
+        "Many games look at the keyboard only from time to time, for example between the steps of the animation or the music: "
+        "if a key seems to be ignored, hold it longer, with frames 15..75.",
         "{\"keys\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}},"
         " \"frames\": {\"type\": \"integer\", \"minimum\": 1, \"maximum\": 500, \"description\": \"How long to hold each key, 50 is a second. Default 3\"}}",
         "[\"keys\"]", Tool_PressKeys
@@ -910,7 +974,7 @@ static QString CheckArguments(const McpTool& tool, const QJsonObject& arguments)
 
 McpToolResult McpTools_Call(const QString& name, const QJsonObject& arguments)
 {
-    McpToolResult result = { QString(), false, QByteArray(), 0 };
+    McpToolResult result = { QString(), false, QByteArray(), 0, false };
     const McpTool* pTool = FindTool(name);
     ASSERT(pTool != nullptr);
     const QString message = CheckArguments(*pTool, arguments);
@@ -922,6 +986,12 @@ McpToolResult McpTools_Call(const QString& name, const QJsonObject& arguments)
     if (QApplication::activeModalWidget() != nullptr)
     {
         Fail(result, "A dialog is open in the emulator, the user has to close it first: " + QApplication::activeModalWidget()->windowTitle());
+        return result;
+    }
+
+    if (!pTool->readOnly && IsPressingKeys())
+    {
+        Fail(result, "The keys of another request are still being pressed");
         return result;
     }
 
