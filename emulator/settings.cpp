@@ -1,12 +1,14 @@
 #include "stdafx.h"
 #include <QSettings>
 #include "main.h"
+#include "mcpserver.h"
 
 
 //////////////////////////////////////////////////////////////////////
 // Options
 
 bool Option_ShowHelp = false;
+int Option_Mcp = -1;
 int Option_Debug = -1;  // Tri-state: -1 = undefined, 1 = Debug mode on, 0 = Debug mode off
 
 
@@ -190,6 +192,20 @@ quint16 Settings_GetSpriteWidth()
 {
     QVariant value = Global_getSettings()->value("SpriteWidth", 2);
     return (quint16)value.toUInt();
+}
+
+void Settings_SetMcpServer(bool flag)
+{
+    Global_getSettings()->setValue("McpServer", flag);
+}
+bool Settings_GetMcpServer()
+{
+    return Global_getSettings()->value("McpServer", false).toBool();
+}
+quint16 Settings_GetMcpPort()
+{
+    const uint port = Global_getSettings()->value("McpPort", MCP_DEFAULT_PORT).toUInt();
+    return (quint16)(port > 0 && port <= 65535 ? port : MCP_DEFAULT_PORT);
 }
 
 

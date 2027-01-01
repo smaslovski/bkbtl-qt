@@ -69,6 +69,7 @@ QConsoleView::QConsoleView()
     m_edit->setFont(font);
 
     m_mode = CONSOLE_MODE_COMMAND;
+    m_pOutput = nullptr;
     m_asmAddress = 0;
     m_dataAddress = -1;
     m_historyPos = -1;
@@ -154,14 +155,41 @@ QString QConsoleView::promptAssemble()
     return QString::asprintf(" %06o  %06o: ", m_asmAddress, value);
 }
 
+// The line of the user stays, if it is a command; the commands executed here don't go to the history
+QString QConsoleView::execute(const QStringList &lines)
+{
+    const QString userText = (m_mode == CONSOLE_MODE_COMMAND) ? m_edit->text() : QString();
+    if (m_mode != CONSOLE_MODE_COMMAND)
+        setMode(CONSOLE_MODE_COMMAND);
+
+    QString output;
+    m_pOutput = &output;
+    for (const QString &line : lines)
+    {
+        if (m_mode == CONSOLE_MODE_COMMAND)
+            execConsoleCommand(line);
+        else
+            (this->*(ConsoleModes[m_mode].execute))(line);
+    }
+    if (m_mode != CONSOLE_MODE_COMMAND)
+        setMode(CONSOLE_MODE_COMMAND);
+    m_pOutput = nullptr;
+    m_edit->setText(userText);
+    return output.remove('\r');
+}
+
 void QConsoleView::print(const QString &message)
 {
+    if (m_pOutput != nullptr)
+        m_pOutput->append(message);
     m_log->moveCursor(QTextCursor::End);
     m_log->insertPlainText(message);
     m_log->moveCursor(QTextCursor::End);
 }
 void QConsoleView::printLine(const QString &message)
 {
+    if (m_pOutput != nullptr)
+        m_pOutput->append(message + "\n");
     m_log->moveCursor(QTextCursor::End);
     m_log->insertPlainText(message);
     m_log->insertPlainText("\r\n");

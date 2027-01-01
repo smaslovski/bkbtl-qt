@@ -265,6 +265,8 @@ public:
     bool        IsFrameStart() const { return m_frameTicks == 0 && m_frameProcTicks == 0; }
     void        KeyboardEvent(uint8_t scancode, bool okPressed, uint8_t modifiers);  // Key pressed or released; modifiers: BK_KEYMOD_*
     uint16_t    GetKeyboardRegister() const;
+    bool        IsKeyboardRussian() const { return m_okKeyboardRus; }  // Modes of the keyboard controller
+    bool        IsKeyboardLower() const { return m_okKeyboardLowerReg; }
     uint16_t    GetPrinterOutPort() const { return m_Port177714out; }
     void        SetPrinterInPort(uint8_t data);
     bool        IsTapeMotorOn() const { return (m_Port177716tap & 0200) == 0; }

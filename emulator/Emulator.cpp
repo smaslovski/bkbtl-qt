@@ -442,6 +442,18 @@ bool Emulator_InitConfiguration(BKConfiguration configuration)
     return true;
 }
 
+static QString m_EmulatorStopMessage;
+static bool m_okEmulatorFast = false;
+
+QString Emulator_GetStopMessage()
+{
+    return m_EmulatorStopMessage;
+}
+void Emulator_SetFast(bool fast)
+{
+    m_okEmulatorFast = fast;
+}
+
 void Emulator_Start()
 {
     g_okEmulatorRunning = true;
@@ -465,7 +477,7 @@ void Emulator_Stop(EmulatorStopReason reason)
     m_okEmulatorStepOver = false;
     m_EmulatorStepOutSP = -1;
 
-    if (okWasRunning && reason != STOP_STEP)
+    if (okWasRunning)
     {
         QString message;
         switch (reason)
@@ -481,6 +493,8 @@ void Emulator_Stop(EmulatorStopReason reason)
             message = QCoreApplication::translate("Emulator", "  Stopped at %1: returned from %2.")
                     .arg("%1", QString("%1").arg(m_wEmulatorStepOutAddress, 6, 8, QLatin1Char('0')));
             break;
+        case STOP_STEP:       message = QCoreApplication::translate("Emulator", "  Stopped at %1: the step is done."); break;
+        case STOP_TIME:       message = QCoreApplication::translate("Emulator", "  Stopped at %1: the time is over."); break;
         default:              message = QCoreApplication::translate("Emulator", "  Stopped at %1 by user."); break;
         }
         const QString address = QString("%1").arg(g_pBoard->GetCPU()->GetPC(), 6, 8, QLatin1Char('0'));
@@ -493,7 +507,9 @@ void Emulator_Stop(EmulatorStopReason reason)
             message += "\r\n  " + QCoreApplication::translate("Emulator", "Interrupt %1 at %2")
                     .arg(m_EmulatorBreakpointStop.vector, 6, 8, QLatin1Char('0'))
                     .arg(m_EmulatorBreakpointStop.interruptPC, 6, 8, QLatin1Char('0'));
-        Global_getMainWindow()->consolePrint(message);
+        m_EmulatorStopMessage = message.trimmed();
+        if (reason != STOP_STEP)
+            Global_getMainWindow()->consolePrint(message);
     }
 
     // Set title bar text
@@ -1832,7 +1848,7 @@ static unsigned short Emulator_MixCovox(unsigned short value, quint8 covox)
 
 void CALLBACK Emulator_FeedDAC(unsigned short l, unsigned short r)
 {
-    if (g_sound == nullptr || !m_okEmulatorSound)
+    if (g_sound == nullptr || !m_okEmulatorSound || m_okEmulatorFast)
         return;
 
     if (m_nEmulatorCovox != COVOX_OFF)

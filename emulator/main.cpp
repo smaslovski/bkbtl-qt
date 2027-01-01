@@ -7,6 +7,7 @@
 #include "main.h"
 #include "mainwindow.h"
 #include "Emulator.h"
+#include "mcpserver.h"
 
 
 void RestoreSettings();
@@ -43,6 +44,8 @@ const char CommandLineHelp[] =
     OPTIONSTR "nodebug " OPTIONSTR "debugoff    Do not show the debugger when the window opens\n"
     OPTIONSTR "vm1g    Emulate the K1801VM1G processor (MUL instruction, timer interrupt)\n"
     OPTIONSTR "novm1g " OPTIONSTR "vm1goff    Emulate the K1801VM1A/B/V processor\n"
+    OPTIONSTR "mcp " OPTIONSTR "mcp:PORT    Start the MCP server for AI assistants, this time only\n"
+    OPTIONSTR "nomcp    Do not start the MCP server\n"
     OPTIONSTR "diskN:filePath   Attach the floppy image filePath to drive N (N = A..D)\n";
 
 
@@ -79,6 +82,10 @@ int main(int argc, char *argv[])
         {
             w.debugConsoleView();  // switch Debug mode on/off
         }
+    }
+    if (Option_Mcp > 0 || (Option_Mcp < 0 && Settings_GetMcpServer()))
+    {
+        w.startMcpServer(Option_Mcp > 0 ? (quint16)Option_Mcp : Settings_GetMcpPort());
     }
     if (Option_ShowHelp)
     {
@@ -224,6 +231,23 @@ void ParseCommandLine(int argc, char *argv[])
             else if (option == "debugoff" || option == "nodebug")
             {
                 Option_Debug = 0;
+            }
+            else if (option == "mcp")
+            {
+                Option_Mcp = Settings_GetMcpPort();
+            }
+            else if (option == "nomcp")
+            {
+                Option_Mcp = 0;
+            }
+            else if (option.startsWith("mcp:"))
+            {
+                bool okPort;
+                const int port = option.mid(4).toUShort(&okPort);
+                if (okPort && port > 0)
+                    Option_Mcp = port;
+                else
+                    AlertWarning(QString("Invalid command line option:\n%1").arg(QString::fromLocal8Bit(param)));
             }
             else if (option.length() > 6 && option.startsWith("disk"))  // "diskN:filePath", N=A..D
             {

@@ -106,6 +106,8 @@
     <addaction name="separator"/>
     <addaction name="actionDebugClearConsole"/>
     <addaction name="actionDebugRemoveAllBreakpoints"/>
+    <addaction name="separator"/>
+    <addaction name="actionDebugMcpServer"/>
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
@@ -630,6 +632,14 @@
   <action name="actionDebugRemoveAllBreakpoints">
    <property name="text">
     <string>Remove All Breakpoints</string>
+   </property>
+  </action>
+  <action name="actionDebugMcpServer">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>MCP Server for AI Assistants</string>
    </property>
   </action>
   <action name="actionEmulatorScreen8">

@@ -114,11 +114,14 @@ enum EmulatorStopReason
     STOP_ADDRESS,     // Reached the address given to Emulator_SetTempCPUBreakpoint()
     STOP_STEP,        // Step Into or Step Over is done
     STOP_RETURN,      // Step Out is done
+    STOP_TIME,        // The time given to run is over
 };
 
 void Emulator_Start();
 void Emulator_Stop(EmulatorStopReason reason = STOP_USER);
 EmulatorStopReason Emulator_GetStopReason();  // The reason of the last stop
+QString Emulator_GetStopMessage();  // The same as a text, like in the console
+void Emulator_SetFast(bool fast);  // The frames will run faster than the real time: no sound
 void Emulator_StepInto();  // Execute one instruction; the devices get the time it takes. In WAIT: go to the next interrupt
 void Emulator_StepOver();  // The same, but a call or a loop is executed as a whole: then the emulator is left running
 // Run until the return from the current subroutine or interrupt handler; the emulator is left running.

@@ -36,20 +36,41 @@ bool AssertFailedLine(const char * lpszFileName, int nLine)
     return false;
 }
 
+static QStringList* m_pAlertMessages = nullptr;
+
+void Alert_SetCollector(QStringList* pMessages)
+{
+    m_pAlertMessages = pMessages;
+}
+bool Alert_IsCollecting()
+{
+    return m_pAlertMessages != nullptr;
+}
+static bool Alert_Collect(const QString& sMessage)
+{
+    if (m_pAlertMessages == nullptr)
+        return false;
+    m_pAlertMessages->append(sMessage);
+    return true;
+}
+
 void AlertInfo(const QString &sMessage)
 {
+    if (Alert_Collect(sMessage)) return;
     QMessageBox::information(nullptr, QT_TRANSLATE_NOOP("Common", "BK Back to Life"),
             sMessage, QMessageBox::Ok);
 }
 
 void AlertWarning(const QString &sMessage)
 {
+    if (Alert_Collect(sMessage)) return;
     QMessageBox::warning(nullptr, QT_TRANSLATE_NOOP("Common", "BK Back to Life"),
             sMessage, QMessageBox::Ok);
 }
 
 bool AlertOkCancel(const QString &sMessage)
 {
+    if (Alert_Collect(sMessage)) return false;
     int result = QMessageBox::question(nullptr, QT_TRANSLATE_NOOP("Common", "BK Back to Life"),
             sMessage, QMessageBox::Ok, QMessageBox::Cancel);
     return (result == QMessageBox::Ok);

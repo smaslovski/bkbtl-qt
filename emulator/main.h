@@ -74,12 +74,16 @@ void Settings_SetSpriteAddress(quint16 value);
 quint16 Settings_GetSpriteAddress();
 void Settings_SetSpriteWidth(quint16 value);  // Width of the sprites, in bytes
 quint16 Settings_GetSpriteWidth();
+void Settings_SetMcpServer(bool flag);  // MCP server for AI assistants, see mcpserver.h
+bool Settings_GetMcpServer();
+quint16 Settings_GetMcpPort();
 
 
 //////////////////////////////////////////////////////////////////////
 // Options
 
 extern bool Option_ShowHelp;
+extern int Option_Mcp;  // MCP server: -1 = as in the settings, 0 = off, >0 = on, this is the port
 extern int Option_Debug;  // Tri-state: -1 = undefined, >0 = Debug mode on, 0 = Debug mode off
 
 

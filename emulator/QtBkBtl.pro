@@ -16,6 +16,8 @@ SOURCES += main.cpp \
     Emulator.cpp \
     breakcond.cpp \
     analysis.cpp \
+    mcpserver.cpp \
+    mcptools.cpp \
     qscreen.cpp \
     qkeyboardview.cpp \
     qdebugview.cpp \
@@ -43,6 +45,8 @@ HEADERS += mainwindow.h \
     Emulator.h \
     breakcond.h \
     analysis.h \
+    mcpserver.h \
+    mcptools.h \
     main.h \
     qscreen.h \
     qkeyboardview.h \
@@ -64,6 +68,7 @@ RESOURCES += QtBkBtl.qrc
 QT += widgets
 QT += script
 QT += multimedia
+QT += network
 DEFINES -= UNICODE _UNICODE
 TRANSLATIONS = bkbtl_en.ts
 CONFIG += c++11

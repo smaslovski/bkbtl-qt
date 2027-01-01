@@ -244,12 +244,23 @@ static QString GetFileFilter(const QString& name)
 
 static QString AskTapeFile(const QString& name)
 {
+    if (Alert_IsCollecting())
+    {
+        AlertWarning(QObject::tr("The program loads %1 from the tape, there is no such file in %2")
+                .arg(name.isEmpty() ? QObject::tr("any file") : name, GetTapeFolder()));
+        return QString();
+    }
     QString title = name.isEmpty() ? QObject::tr("Load from Tape") : QObject::tr("Load from Tape: %1").arg(name);
     return QFileDialog::getOpenFileName(Global_getMainWindow(), title, GetTapeFolder(), GetFileFilter(name));
 }
 
 static QString AskTapeFileToSave(const QString& name)
 {
+    if (Alert_IsCollecting())
+    {
+        AlertWarning(QObject::tr("The program saves %1 to the tape: not saved, the user has to choose the file").arg(name));
+        return QString();
+    }
     QString filename = name.isEmpty() ? QString("TAPE") : name;
     for (QChar& ch : filename)
     {

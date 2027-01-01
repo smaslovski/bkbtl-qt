@@ -47,6 +47,7 @@ public:
     void clear();
     void updatePrompt();
     void activate();
+    QString execute(const QStringList &lines);  // As if they were entered one by one; returns the output
 
 public slots:
     void execConsoleCommand(const QString &command);
@@ -71,6 +72,8 @@ private:
     QTextEdit *m_log;
     QLabel *m_prompt;
     QLineEdit *m_edit;
+
+    QString *m_pOutput;  // Copy of the output for execute(), or nullptr
 
     QStringList m_history;  // Oldest first, the newest command is the last element
     int m_historyPos;       // -1 = editing a new line; 0 = newest stored command, 1 = the one before, ...

@@ -17,6 +17,7 @@ class QTeletypeView;
 class QTapeView;
 class QLabel;
 class QSettings;
+class McpServer;
 
 namespace Ui
 {
@@ -46,6 +47,8 @@ public:
     bool isDebugMode();
     void focusScreen();
     void focusConsole();
+    QString consoleExecute(const QStringList& lines);  // Commands of the debugger console; returns the output
+    void startMcpServer(quint16 port);
 
 public:
     void saveStateImage(const QString& filename);
@@ -86,6 +89,7 @@ public slots:
     void debugStepOut();
     void debugClearConsole();
     void debugRemoveAllBreakpoints();
+    void debugMcpServer();
     void viewKeyboard();
     void viewTape();
     void soundEnabled();
@@ -125,6 +129,8 @@ private:
     QDockWidget* m_dockTeletype;
     QTapeView * m_tape;
     QDockWidget* m_dockTape;
+
+    McpServer* m_mcpServer;
 
     QLabel* m_statusLabelInfo;
     QLabel* m_statusLabelFrames;

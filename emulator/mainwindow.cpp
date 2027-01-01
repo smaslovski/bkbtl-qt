@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 #include "main.h"
 #include "mainwindow.h"
+#include "mcpserver.h"
 #include "ui_mainwindow.h"
 #include "qdialogs.h"
 #include "qscreen.h"
@@ -72,6 +73,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDebugStepOut, SIGNAL(triggered()), this, SLOT(debugStepOut()));
     QObject::connect(ui->actionDebugClearConsole, SIGNAL(triggered()), this, SLOT(debugClearConsole()));
     QObject::connect(ui->actionDebugRemoveAllBreakpoints, SIGNAL(triggered()), this, SLOT(debugRemoveAllBreakpoints()));
+    QObject::connect(ui->actionDebugMcpServer, SIGNAL(triggered()), this, SLOT(debugMcpServer()));
     QObject::connect(ui->actionHelpAbout, SIGNAL(triggered()), this, SLOT(helpAbout()));
     QObject::connect(ui->actionHelpAboutQt, SIGNAL(triggered()), qApp, SLOT(aboutQt()));
     QObject::connect(ui->actionViewKeyboard, SIGNAL(triggered()), this, SLOT(viewKeyboard()));
@@ -121,6 +123,8 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDrivesFloppy3, SIGNAL(triggered()), mapFloppy, SLOT(map()));
 
     ui->actionDebugStepOver->setShortcuts({ QKeySequence(Qt::Key_F10), QKeySequence(Qt::SHIFT + Qt::Key_F11) });
+
+    m_mcpServer = new McpServer(this);
 
     // Views
     m_screen = new QEmulatorScreen();
@@ -328,6 +332,7 @@ void MainWindow::updateMenu()
     ui->actionSoundCovoxStereo->setChecked(Settings_GetSoundCovox() == COVOX_STEREO);
     ui->actionSoundAY->setChecked(Settings_GetSoundAY());
     ui->actionNumPadJoystick->setChecked(Settings_GetNumPadJoystick());
+    ui->actionDebugMcpServer->setChecked(m_mcpServer->isActive());
 
     ui->actionViewKeyboard->setChecked(m_keyboard->isVisible());
     ui->actionViewTape->setChecked(m_dockTape->isVisible());
@@ -632,7 +637,8 @@ void MainWindow::emulatorFrame()
     if (FakeTape_IsBusy())
         return;  // Called from the file dialog, which is open in the middle of a frame
 
-    if (!g_okEmulatorRunning || !isActiveWindow())
+    // The assistant works while the user looks at another window
+    if (!g_okEmulatorRunning || (!isActiveWindow() && !m_mcpServer->isActive()))
     {
         m_frameElapsed.invalidate();  // Pause pacing; no catch-up burst on resume
         return;
@@ -1030,6 +1036,33 @@ void MainWindow::scriptRun()
 
     QScriptWindow window(this);
     window.runScript(strScript);
+}
+
+QString MainWindow::consoleExecute(const QStringList& lines)
+{
+    return m_console->execute(lines);
+}
+
+void MainWindow::startMcpServer(quint16 port)
+{
+    if (m_mcpServer->start(port))
+        consolePrint(tr("  MCP server: http://127.0.0.1:%1/mcp").arg(port));
+    else
+        AlertWarning(tr("Failed to start the MCP server on port %1:\n%2").arg(port).arg(m_mcpServer->errorString()));
+    updateMenu();
+}
+
+void MainWindow::debugMcpServer()
+{
+    if (m_mcpServer->isActive())
+    {
+        m_mcpServer->stop();
+        consolePrint(tr("  MCP server is off."));
+        updateMenu();
+    }
+    else
+        startMcpServer(Settings_GetMcpPort());
+    Settings_SetMcpServer(m_mcpServer->isActive());
 }
 
 void MainWindow::consolePrint(const QString &message)

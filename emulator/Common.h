@@ -90,6 +90,9 @@ bool AssertFailedLine(const char * lpszFileName, int nLine);
 
 void AlertInfo(const QString &sMessage);
 void AlertWarning(const QString &sMessage);
+// While it is set, no dialogs are shown: the messages go to the list, and the questions are answered with Cancel
+void Alert_SetCollector(QStringList* pMessages);
+bool Alert_IsCollecting();
 bool AlertOkCancel(const QString &sMessage);
 
 
