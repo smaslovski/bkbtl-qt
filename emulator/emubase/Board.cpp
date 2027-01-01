@@ -918,6 +918,13 @@ int CMotherboard::TranslateAddress(uint16_t address, bool /*okExec*/, uint16_t* 
     }
 }
 
+// Only if the trace is on: a crashed program can do this all the time, and the log would fill the disk
+void CMotherboard::LogUnknownPort(LPCTSTR method, uint16_t address) const
+{
+    if (m_dwTrace != TRACE_NONE)
+        DebugLogFormat(_T("%s unknown port %06o CPU %06o\r\n"), method, address, m_pCPU->GetInstructionPC());
+}
+
 uint8_t CMotherboard::GetPortByte(uint16_t address)
 {
     if (address & 1)
@@ -980,7 +987,7 @@ uint16_t CMotherboard::GetPortWord(uint16_t address)
     case 0177130:
         if ((m_Configuration & BK_COPT_FDD) == 0)
         {
-            DebugLogFormat(_T("GetPortWord unknown port %06o CPU %06o\r\n"), address, m_pCPU->GetInstructionPC());
+            LogUnknownPort(_T("GetPortWord"), address);
             m_pCPU->MemoryError();
             return 0;
         }
@@ -997,7 +1004,7 @@ uint16_t CMotherboard::GetPortWord(uint16_t address)
     case 0177132:
         if ((m_Configuration & BK_COPT_FDD) == 0)
         {
-            DebugLogFormat(_T("GetPortWord unknown port %06o CPU %06o\r\n"), address, m_pCPU->GetInstructionPC());
+            LogUnknownPort(_T("GetPortWord"), address);
             m_pCPU->MemoryError();
             return 0;
         }
@@ -1012,7 +1019,7 @@ uint16_t CMotherboard::GetPortWord(uint16_t address)
         return 0;
 
     default:
-        DebugLogFormat(_T("GetPortWord unknown port %06o CPU %06o\r\n"), address, m_pCPU->GetInstructionPC());
+        LogUnknownPort(_T("GetPortWord"), address);
         m_pCPU->MemoryError();
         return 0;
     }
@@ -1256,7 +1263,7 @@ void CMotherboard::SetPortWord(uint16_t address, uint16_t word)
         break;
 
     default:
-        DebugLogFormat(_T("SetPortWord unknown port %06o CPU %06o\r\n"), address, m_pCPU->GetInstructionPC());
+        LogUnknownPort(_T("SetPortWord"), address);
         m_pCPU->MemoryError();
         break;
     }

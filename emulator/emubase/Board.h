@@ -282,6 +282,7 @@ private:  // Access to I/O ports
     void        SetPortWord(uint16_t address, uint16_t word);
     uint8_t     GetPortByte(uint16_t address);
     void        SetPortByte(uint16_t address, uint8_t byte);
+    void        LogUnknownPort(LPCTSTR method, uint16_t address) const;
 public:  // Saving/loading emulator status
     void        SaveToImage(uint8_t* pImage);
     void        LoadFromImage(const uint8_t* pImage);
