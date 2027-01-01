@@ -1,11 +1,13 @@
-// Emulator.h
-
-#pragma once
-
-#include <QVector>
-#include "main.h"
-#include "emubase/Board.h"
-#include "breakcond.h"
+/*  This file is part of BKBTL.
+    Copyright (C) 2027 Stanislav Maslovski
+    BKBTL is free software: you can redistribute it and/or modify it under the terms
+of the GNU Lesser General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
+    BKBTL is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License along with
+BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 
 // analysis.cpp  Tools to find out how a program works
 //
