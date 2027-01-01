@@ -693,7 +693,7 @@ uint16_t CMotherboard::GetWordView(uint16_t address, bool okExec, int* pAddrType
         //return GetRAMWord(offset & 0177776);  //TODO: Use (addrtype & ADDRTYPE_RAMMASK) bits
         return GetRAMWord(addrtype & ADDRTYPE_RAMMASK, offset & 0177776);
     case ADDRTYPE_ROM:
-        return GetROMWord(offset);
+        return GetROMWord(offset & 0177776);
     case ADDRTYPE_IO:
         return 0;  // I/O port, not memory
     case ADDRTYPE_DENY:
@@ -723,7 +723,7 @@ uint16_t CMotherboard::GetWord(uint16_t address, bool okExec)
     case ADDRTYPE_RAM:
         return GetRAMWord(addrtype & ADDRTYPE_RAMMASK, offset & 0177776);
     case ADDRTYPE_ROM:
-        return GetROMWord(offset);
+        return GetROMWord(offset & 0177776);
     case ADDRTYPE_IO:
         //TODO: What to do if okExec == true ?
         return GetPortWord(address);
