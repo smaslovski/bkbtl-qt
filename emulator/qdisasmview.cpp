@@ -135,7 +135,8 @@ void QDisasmView::mousePressEvent(QMouseEvent * event)
                     {
                         bool result = Emulator_AddCPUBreakpoint(address);
                         if (!result)
-                            AlertWarning(tr("Failed to add breakpoint at %1.").arg(address, 6, 8, QLatin1Char('0')));
+                            AlertWarning(tr("Failed to add breakpoint at %1: the list is full (%2 breakpoints).")
+                                         .arg(address, 6, 8, QLatin1Char('0')).arg(MAX_BREAKPOINTCOUNT - 1));
                     }
                     else
                     {

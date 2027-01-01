@@ -59,6 +59,8 @@ protected:
     static QString MESSAGE_INVALID_REGNUM;
 
 private:
+    static bool matchCommand(const QString &command, const char *pattern, ConsoleCommandParams &params, QString &error);
+
     QTextEdit *m_log;
     QLabel *m_prompt;
     QLineEdit *m_edit;

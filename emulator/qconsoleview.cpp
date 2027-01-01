@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "qconsoleview.h"
 #include <QFile>
-#include <QRegExp>
+#include <QFileInfo>
 #include <QVector>
 #include <QKeyEvent>
 #include <QLabel>
@@ -41,7 +41,7 @@ QString QConsoleView::MESSAGE_INVALID_REGNUM;
 
 QConsoleView::QConsoleView()
 {
-    MESSAGE_UNKNOWN_COMMAND = QConsoleView::tr("  Unknown command.\r\n");
+    MESSAGE_UNKNOWN_COMMAND = QConsoleView::tr("  Unknown command or invalid arguments. Use ? for help.\r\n");
     MESSAGE_WRONG_VALUE = QConsoleView::tr("  Invalid value.\r\n");
     MESSAGE_INVALID_REGNUM = QConsoleView::tr("  Invalid register number, 0..7 expected.\r\n");
 
@@ -396,7 +396,7 @@ bool QConsoleView::checkStopped()
 {
     if (!g_okEmulatorRunning)
         return true;
-    this->print(tr("  The emulator is running.\r\n"));
+    this->print(tr("  The emulator is running. Stop it first.\r\n"));
     return false;
 }
 
@@ -552,14 +552,6 @@ void QConsoleView::cmdEnterData(const ConsoleCommandParams & params)
 
 void QConsoleView::cmdEnterDataAtAddress(const ConsoleCommandParams & params)
 {
-    // The address is octal for o, ob and hex for h, hb. sscanf() ignores the rest of the line and the overflow,
-    // so check the whole command. hb is always the bytes command: for words at B100 there is h 0B100 or h B100
-    if (!QRegExp("(ob?\\s*0*1?[0-7]{1,5}|(hb|h(?!b))\\s*0*[0-9A-Fa-f]{1,4})\\s*").exactMatch(params.commandText))
-    {
-        this->print(MESSAGE_WRONG_VALUE);
-        return;
-    }
-
     m_dataAddress = params.paramOct1;
     cmdEnterData(params);
 }
@@ -619,7 +611,12 @@ void QConsoleView::execData(const QString &text)
         uint value = item.toUInt(&okValue, isHexMode(m_mode) ? 16 : 8);
         if (!okValue || value > (okBytes ? 0xffu : 0xffffu))
         {
-            this->print(tr("  Invalid value: %1\r\n").arg(item));
+            QString range;
+            if (isHexMode(m_mode))
+                range = okBytes ? tr("hex 0..FF") : tr("hex 0..FFFF");
+            else
+                range = okBytes ? tr("octal 0..377") : tr("octal 0..177777");
+            this->print(tr("  Invalid value: %1, %2 expected.\r\n").arg(item, range));
             return;
         }
         values.append((quint16)value);
@@ -670,7 +667,8 @@ void QConsoleView::saveMemoryDump(quint16 addr1, quint16 addr2)
     QFile file("memdump.bin");
     if (!file.open(QIODevice::WriteOnly))
     {
-        print(tr("  Failed to save memory dump.\r\n"));
+        print(tr("  Failed to save memory dump to %1: %2\r\n")
+              .arg(QFileInfo(file).absoluteFilePath(), file.errorString()));
         return;
     }
     file.write(buf);
@@ -696,10 +694,19 @@ bool QConsoleView::setMemory(quint16 address, const quint16* values, int count, 
     for (int i = 0; i < count; i++)
     {
         int addrtype;
-        g_pBoard->GetWordView((quint16)(address + i * step) & ~1, false, &addrtype);
-        if ((addrtype & ADDRTYPE_MASK) != ADDRTYPE_RAM)
+        quint16 itemAddress = (quint16)(address + i * step);
+        g_pBoard->GetWordView(itemAddress & ~1, false, &addrtype);
+        addrtype &= ADDRTYPE_MASK;
+        if (addrtype != ADDRTYPE_RAM)
         {
-            this->print(tr("  Can't change the value for this memory type.\r\n"));
+            QString message;
+            if (addrtype == ADDRTYPE_ROM)
+                message = tr("  Can't write to %1: it is ROM.\r\n");
+            else if (addrtype == ADDRTYPE_IO)
+                message = tr("  Can't write to %1: it is an I/O port.\r\n");
+            else
+                message = tr("  Can't write to %1: there is no memory at this address.\r\n");
+            this->print(message.arg(dataAddressText(itemAddress)));
             return false;
         }
     }
@@ -770,6 +777,11 @@ void QConsoleView::cmdGotoMonitor(const ConsoleCommandParams &)
 void QConsoleView::cmdRunToAddress(const ConsoleCommandParams & params)
 {
     quint16 value = params.paramOct1;
+    if (value == 0177777)  // This value means no breakpoint
+    {
+        this->print(tr("  Can't run to address 177777.\r\n"));
+        return;
+    }
 
     Emulator_SetTempCPUBreakpoint(value);
     if (!g_okEmulatorRunning)
@@ -792,7 +804,14 @@ void QConsoleView::cmdSetBreakpointAtAddress(const ConsoleCommandParams & params
 
     bool result = Emulator_AddCPUBreakpoint(value);
     if (!result)
-        this->print(tr("  Failed to add breakpoint.\r\n"));
+    {
+        if (value == 0177777)
+            this->print(tr("  Failed to add breakpoint: address 177777 is not allowed.\r\n"));
+        else if (Emulator_IsBreakpoint(value))
+            this->print(tr("  Breakpoint at %1 is already set.\r\n").arg(value, 6, 8, QLatin1Char('0')));
+        else
+            this->print(tr("  Failed to add breakpoint: the list is full (%1 breakpoints). Use bcXXXXXX to remove one, bc to remove all.\r\n").arg(MAX_BREAKPOINTCOUNT - 1));
+    }
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -820,7 +839,7 @@ void QConsoleView::cmdRemoveBreakpointAtAddress(const ConsoleCommandParams & par
 
     bool result = Emulator_RemoveCPUBreakpoint(value);
     if (!result)
-        this->print(tr("  Failed to remove breakpoint.\r\n"));
+        this->print(tr("  No breakpoint at %1.\r\n").arg(value, 6, 8, QLatin1Char('0')));
     Global_RedrawDebugView();
     Global_RedrawDisasmView();
 }
@@ -853,15 +872,25 @@ void QConsoleView::cmdPrintAllWatches(const ConsoleCommandParams &)
 
 void QConsoleView::cmdSetWatchAtAddress(const ConsoleCommandParams & params)
 {
-    if (!Emulator_AddWatch(params.paramOct1 & ~1))  // Watches show words
-        this->print(tr("  Failed to add the watch.\r\n"));
+    quint16 address = params.paramOct1 & ~1;  // Watches show words
+    if (!Emulator_AddWatch(address))
+    {
+        const quint16* pws = Emulator_GetWatchList();
+        while (*pws != 0177777 && *pws != address)
+            pws++;
+        if (*pws == address)
+            this->print(tr("  Watch at %1 is already set.\r\n").arg(address, 6, 8, QLatin1Char('0')));
+        else
+            this->print(tr("  Failed to add watch: the list is full (%1 watches). Use wcXXXXXX to remove one, wc to remove all.\r\n").arg(MAX_WATCHESCOUNT));
+    }
     Global_RedrawDebugView();
 }
 
 void QConsoleView::cmdRemoveWatchAtAddress(const ConsoleCommandParams & params)
 {
-    if (!Emulator_RemoveWatch(params.paramOct1 & ~1))
-        this->print(tr("  Failed to remove the watch.\r\n"));
+    quint16 address = params.paramOct1 & ~1;
+    if (!Emulator_RemoveWatch(address))
+        this->print(tr("  No watch at %1.\r\n").arg(address, 6, 8, QLatin1Char('0')));
     Global_RedrawDebugView();
 }
 
@@ -902,74 +931,64 @@ void QConsoleView::cmdClearTraceLog(const ConsoleCommandParams &)
 #endif
 
 
-enum ConsoleCommandArgInfo
-{
-    ARGINFO_NONE,     // No parameters
-    ARGINFO_REG,      // Register number 0..7
-    ARGINFO_OCT,      // Octal value; or hex, if the pattern has %hx
-    ARGINFO_REG_OCT,  // Register number, octal value
-    ARGINFO_OCT_OCT,  // Octal value, octal value
-};
-
 typedef void(QConsoleView::* CONSOLE_COMMAND_CALLBACK)(const ConsoleCommandParams& params);
 
 struct ConsoleCommandStruct
 {
-    LPCTSTR pattern;
-    ConsoleCommandArgInfo arginfo;
+    LPCTSTR pattern;  // %d is a register number, %ho is an octal value, %hx is a hex value; see matchCommand()
     CONSOLE_COMMAND_CALLBACK callback;
 }
 static ConsoleCommands[] =
 {
     // IMPORTANT! First list more complex forms with more arguments, then less complex forms
-    { _T("?"), ARGINFO_NONE, &QConsoleView::cmdShowHelp },
-    { _T("c"), ARGINFO_NONE, &QConsoleView::cmdClearConsoleLog },
-    { _T("r%d=%ho"), ARGINFO_REG_OCT, &QConsoleView::cmdSetRegisterValue },
-    { _T("r%d %ho"), ARGINFO_REG_OCT, &QConsoleView::cmdSetRegisterValue },
-    { _T("r%d"), ARGINFO_REG, &QConsoleView::cmdPrintRegister },
-    { _T("r"), ARGINFO_NONE, &QConsoleView::cmdPrintAllRegisters },
-    { _T("rps=%ho"), ARGINFO_OCT, &QConsoleView::cmdSetRegisterPSW },
-    { _T("rps %ho"), ARGINFO_OCT, &QConsoleView::cmdSetRegisterPSW },
-    { _T("rps"), ARGINFO_NONE, &QConsoleView::cmdPrintRegisterPSW },
-    { _T("s"), ARGINFO_NONE, &QConsoleView::cmdStepInto },
-    { _T("so"), ARGINFO_NONE, &QConsoleView::cmdStepOver },
-    { _T("d%ho"), ARGINFO_OCT, &QConsoleView::cmdPrintDisassembleAtAddress },
-    { _T("D%ho"), ARGINFO_OCT, &QConsoleView::cmdPrintDisassembleAtAddress },
-    { _T("d"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
-    { _T("D"), ARGINFO_NONE, &QConsoleView::cmdPrintDisassembleAtPC },
-    { _T("a%ho"), ARGINFO_OCT, &QConsoleView::cmdAssembleAtAddress },
-    { _T("a"), ARGINFO_NONE, &QConsoleView::cmdAssembleAtPC },
-    { _T("o%ho"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
-    { _T("ob%ho"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
-    { _T("o"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
-    { _T("ob"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
+    { _T("?"), &QConsoleView::cmdShowHelp },
+    { _T("c"), &QConsoleView::cmdClearConsoleLog },
+    { _T("r%d=%ho"), &QConsoleView::cmdSetRegisterValue },
+    { _T("r%d %ho"), &QConsoleView::cmdSetRegisterValue },
+    { _T("r%d"), &QConsoleView::cmdPrintRegister },
+    { _T("r"), &QConsoleView::cmdPrintAllRegisters },
+    { _T("rps=%ho"), &QConsoleView::cmdSetRegisterPSW },
+    { _T("rps %ho"), &QConsoleView::cmdSetRegisterPSW },
+    { _T("rps"), &QConsoleView::cmdPrintRegisterPSW },
+    { _T("s"), &QConsoleView::cmdStepInto },
+    { _T("so"), &QConsoleView::cmdStepOver },
+    { _T("d%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
+    { _T("D%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
+    { _T("d"), &QConsoleView::cmdPrintDisassembleAtPC },
+    { _T("D"), &QConsoleView::cmdPrintDisassembleAtPC },
+    { _T("a%ho"), &QConsoleView::cmdAssembleAtAddress },
+    { _T("a"), &QConsoleView::cmdAssembleAtPC },
+    { _T("o%ho"), &QConsoleView::cmdEnterDataAtAddress },
+    { _T("ob%ho"), &QConsoleView::cmdEnterDataAtAddress },
+    { _T("o"), &QConsoleView::cmdEnterData },
+    { _T("ob"), &QConsoleView::cmdEnterData },
     // The hex address can start with b, so hb goes before h
-    { _T("hb"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
-    { _T("hb%hx"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
-    { _T("h"), ARGINFO_NONE, &QConsoleView::cmdEnterData },
-    { _T("h%hx"), ARGINFO_OCT, &QConsoleView::cmdEnterDataAtAddress },
-    { _T("u%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSaveMemoryFragment },
-    { _T("u"), ARGINFO_NONE, &QConsoleView::cmdSaveMemoryDump },
-    { _T("m%ho %ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
-    { _T("m%ho=%ho"), ARGINFO_OCT_OCT, &QConsoleView::cmdSetMemoryAtAddress },
-    { _T("m%ho"), ARGINFO_OCT, &QConsoleView::cmdPrintMemoryDumpAtAddress },
-    { _T("mr%d"), ARGINFO_REG, &QConsoleView::cmdPrintMemoryDumpAtRegister },
-    { _T("m"), ARGINFO_NONE, &QConsoleView::cmdPrintMemoryDumpAtPC },
-    { _T("mo"), ARGINFO_NONE, &QConsoleView::cmdGotoMonitor },
-    { _T("g%ho"), ARGINFO_OCT, &QConsoleView::cmdRunToAddress },
-    { _T("g"), ARGINFO_NONE, &QConsoleView::cmdRun },
-    { _T("b%ho"), ARGINFO_OCT, &QConsoleView::cmdSetBreakpointAtAddress },
-    { _T("b"), ARGINFO_NONE, &QConsoleView::cmdPrintAllBreakpoints },
-    { _T("bc%ho"), ARGINFO_OCT, &QConsoleView::cmdRemoveBreakpointAtAddress },
-    { _T("bc"), ARGINFO_NONE, &QConsoleView::cmdRemoveAllBreakpoints },
-    { _T("w%ho"), ARGINFO_OCT, &QConsoleView::cmdSetWatchAtAddress },
-    { _T("w"), ARGINFO_NONE, &QConsoleView::cmdPrintAllWatches },
-    { _T("wc%ho"), ARGINFO_OCT, &QConsoleView::cmdRemoveWatchAtAddress },
-    { _T("wc"), ARGINFO_NONE, &QConsoleView::cmdRemoveAllWatches },
+    { _T("hb"), &QConsoleView::cmdEnterData },
+    { _T("hb%hx"), &QConsoleView::cmdEnterDataAtAddress },
+    { _T("h"), &QConsoleView::cmdEnterData },
+    { _T("h%hx"), &QConsoleView::cmdEnterDataAtAddress },
+    { _T("u%ho %ho"), &QConsoleView::cmdSaveMemoryFragment },
+    { _T("u"), &QConsoleView::cmdSaveMemoryDump },
+    { _T("m%ho %ho"), &QConsoleView::cmdSetMemoryAtAddress },
+    { _T("m%ho=%ho"), &QConsoleView::cmdSetMemoryAtAddress },
+    { _T("m%ho"), &QConsoleView::cmdPrintMemoryDumpAtAddress },
+    { _T("mr%d"), &QConsoleView::cmdPrintMemoryDumpAtRegister },
+    { _T("m"), &QConsoleView::cmdPrintMemoryDumpAtPC },
+    { _T("mo"), &QConsoleView::cmdGotoMonitor },
+    { _T("g%ho"), &QConsoleView::cmdRunToAddress },
+    { _T("g"), &QConsoleView::cmdRun },
+    { _T("b%ho"), &QConsoleView::cmdSetBreakpointAtAddress },
+    { _T("b"), &QConsoleView::cmdPrintAllBreakpoints },
+    { _T("bc%ho"), &QConsoleView::cmdRemoveBreakpointAtAddress },
+    { _T("bc"), &QConsoleView::cmdRemoveAllBreakpoints },
+    { _T("w%ho"), &QConsoleView::cmdSetWatchAtAddress },
+    { _T("w"), &QConsoleView::cmdPrintAllWatches },
+    { _T("wc%ho"), &QConsoleView::cmdRemoveWatchAtAddress },
+    { _T("wc"), &QConsoleView::cmdRemoveAllWatches },
 #if !defined(PRODUCT)
-    { _T("t%ho"), ARGINFO_OCT, &QConsoleView::cmdTraceLogWithMask },
-    { _T("t"), ARGINFO_NONE, &QConsoleView::cmdTraceLogOnOff },
-    { _T("tc"), ARGINFO_NONE, &QConsoleView::cmdClearTraceLog },
+    { _T("t%ho"), &QConsoleView::cmdTraceLogWithMask },
+    { _T("t"), &QConsoleView::cmdTraceLogOnOff },
+    { _T("tc"), &QConsoleView::cmdClearTraceLog },
 #endif
 };
 const size_t ConsoleCommandsCount = sizeof(ConsoleCommands) / sizeof(ConsoleCommands[0]);
@@ -1059,6 +1078,90 @@ void QConsoleView::execCommand(const QString &text)
     this->execConsoleCommand(text);
 }
 
+// Parse the number, all of its characters should be digits of the base; max is 0xffff or less
+static bool parseNumber(const QString &text, int base, uint max, uint *value)
+{
+    if (text.isEmpty()) return false;
+
+    uint result = 0;
+    for (const QChar ch : text)
+    {
+        const char c = ch.toLower().toLatin1();
+        int digit = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : base;
+        if (digit >= base) return false;
+        result = result * base + digit;
+        if (result > max) return false;
+    }
+    *value = result;
+    return true;
+}
+
+// Compare the whole command with the pattern and get the parameters. A space in the pattern is any number of spaces,
+// also none; spaces are allowed before the numbers and at the end of the command.
+// If the command looks like this one but has a wrong number, the message goes to error, unless there is one already.
+bool QConsoleView::matchCommand(const QString &command, const char *pattern, ConsoleCommandParams &params, QString &error)
+{
+    int pos = 0;
+    int octCount = 0;
+    bool hasNumber = false;
+    while (*pattern != 0)
+    {
+        if (*pattern == ' ')
+        {
+            while (pos < command.length() && command[pos].isSpace()) pos++;
+            pattern++;
+            continue;
+        }
+        if (*pattern != '%')
+        {
+            if (pos >= command.length() || command[pos] != QLatin1Char(*pattern))
+                return false;
+            pos++;
+            pattern++;
+            continue;
+        }
+
+        const bool okReg = (pattern[1] == 'd');
+        const bool okHex = (!okReg && pattern[2] == 'x');
+        pattern += okReg ? 2 : 3;
+
+        while (pos < command.length() && command[pos].isSpace()) pos++;
+        const int start = pos;
+        while (pos < command.length() && !command[pos].isSpace() && command[pos] != '=') pos++;
+        const QString text = command.mid(start, pos - start);
+        if (text.isEmpty())
+            return false;
+
+        uint value;
+        if (!parseNumber(text, okHex ? 16 : okReg ? 10 : 8, okReg ? 7 : 0xffff, &value))
+        {
+            // Text without digits right after the command name can be just another command
+            const char c = text[0].toLower().toLatin1();
+            const bool okNumber = hasNumber || (c >= '0' && c <= '9') || (okHex && c >= 'a' && c <= 'f');
+            if (okNumber && error.isEmpty())
+            {
+                if (okReg)
+                    error = MESSAGE_INVALID_REGNUM;
+                else
+                    error = tr("  Invalid value: %1, %2 expected.\r\n")
+                            .arg(text, okHex ? tr("hex 0..FFFF") : tr("octal 0..177777"));
+            }
+            return false;
+        }
+
+        hasNumber = true;
+        if (okReg)
+            params.paramReg1 = (int)value;
+        else if (octCount++ == 0)
+            params.paramOct1 = (quint16)value;
+        else
+            params.paramOct2 = (quint16)value;
+    }
+
+    while (pos < command.length() && command[pos].isSpace()) pos++;
+    return pos == command.length();
+}
+
 void QConsoleView::execConsoleCommand(const QString &command)
 {
     m_historyPos = -1;  // Also covers the commands put by toolbar and menu
@@ -1075,57 +1178,18 @@ void QConsoleView::execConsoleCommand(const QString &command)
     params.paramOct2 = 0;
 
     // Find matching console command from the list, parse and execute the command
-    bool parsedOkay = false, parseError = false;
+    QString error;
     for (size_t i = 0; i < ConsoleCommandsCount; i++)
     {
-        ConsoleCommandStruct& cmd = ConsoleCommands[i];
-
-        int paramsParsed = 0;
-        switch (cmd.arginfo)
-        {
-        case ARGINFO_NONE:
-            parsedOkay = (command.compare(cmd.pattern) == 0);
-            break;
-        case ARGINFO_REG:
-            paramsParsed = sscanf(command.toLatin1(), cmd.pattern, &params.paramReg1);
-            parsedOkay = (paramsParsed == 1);
-            if (parsedOkay && (params.paramReg1 < 0 || params.paramReg1 > 7))
-            {
-                print(MESSAGE_INVALID_REGNUM);
-                parseError = true;
-            }
-            break;
-        case ARGINFO_OCT:
-            paramsParsed = sscanf(command.toLatin1(), cmd.pattern, &params.paramOct1);
-            parsedOkay = (paramsParsed == 1);
-            break;
-        case ARGINFO_REG_OCT:
-            paramsParsed = sscanf(command.toLatin1(), cmd.pattern, &params.paramReg1, &params.paramOct1);
-            parsedOkay = (paramsParsed == 2);
-            if (parsedOkay && (params.paramReg1 < 0 || params.paramReg1 > 7))
-            {
-                print(MESSAGE_INVALID_REGNUM);
-                parseError = true;
-            }
-            break;
-        case ARGINFO_OCT_OCT:
-            paramsParsed = sscanf(command.toLatin1(), cmd.pattern, &params.paramOct1, &params.paramOct2);
-            parsedOkay = (paramsParsed == 2);
-            break;
-        }
-
-        if (parseError)
-            break;  // Validation detected error and printed the message already
-
-        if (parsedOkay)
+        const ConsoleCommandStruct& cmd = ConsoleCommands[i];
+        if (matchCommand(command, cmd.pattern, params, error))
         {
             (this->*(cmd.callback))(params);  // Execute the command
-            break;
+            return;
         }
     }
 
-    if (!parsedOkay && !parseError)
-        print(MESSAGE_UNKNOWN_COMMAND);
+    print(error.isEmpty() ? MESSAGE_UNKNOWN_COMMAND : error);
 
     //printConsolePrompt();
 }
