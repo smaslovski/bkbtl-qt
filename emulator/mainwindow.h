@@ -83,6 +83,7 @@ public slots:
     void debugTeletypeView();
     void debugStepInto();
     void debugStepOver();
+    void debugStepOut();
     void debugClearConsole();
     void debugRemoveAllBreakpoints();
     void viewKeyboard();

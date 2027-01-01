@@ -69,6 +69,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionDebugTeletypeView, SIGNAL(triggered()), this, SLOT(debugTeletypeView()));
     QObject::connect(ui->actionDebugStepInto, SIGNAL(triggered()), this, SLOT(debugStepInto()));
     QObject::connect(ui->actionDebugStepOver, SIGNAL(triggered()), this, SLOT(debugStepOver()));
+    QObject::connect(ui->actionDebugStepOut, SIGNAL(triggered()), this, SLOT(debugStepOut()));
     QObject::connect(ui->actionDebugClearConsole, SIGNAL(triggered()), this, SLOT(debugClearConsole()));
     QObject::connect(ui->actionDebugRemoveAllBreakpoints, SIGNAL(triggered()), this, SLOT(debugRemoveAllBreakpoints()));
     QObject::connect(ui->actionHelpAbout, SIGNAL(triggered()), this, SLOT(helpAbout()));
@@ -985,6 +986,11 @@ void MainWindow::debugStepOver()
 {
     if (!g_okEmulatorRunning)
         m_console->execConsoleCommand("so");
+}
+void MainWindow::debugStepOut()
+{
+    if (!g_okEmulatorRunning)
+        m_console->execConsoleCommand("sr");
 }
 
 void MainWindow::debugClearConsole()

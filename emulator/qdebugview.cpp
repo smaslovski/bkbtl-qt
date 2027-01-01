@@ -43,6 +43,8 @@ QDebugView::QDebugView(QWidget *mainWindow) :
     m_toolbar->addSeparator();
     QAction* actionStepInto = m_toolbar->addAction(QIcon(":/images/iconStepInto.svg"), "");
     QAction* actionStepOver = m_toolbar->addAction(QIcon(":/images/iconStepOver.svg"), "");
+    QAction* actionStepOut = m_toolbar->addAction(QIcon(":/images/iconStepOut.svg"), "");
+    actionStepOut->setToolTip(tr("Step Out"));
     m_toolbar->addSeparator();
     QAction* actionSprites = m_toolbar->addAction(QIcon(":/images/iconSprites.svg"), "");
     actionSprites->setToolTip(tr("Sprite Viewer"));
@@ -51,6 +53,7 @@ QDebugView::QDebugView(QWidget *mainWindow) :
     QObject::connect(m_actionDebugger, SIGNAL(triggered()), mainWindow, SLOT(debugConsoleView()));
     QObject::connect(actionStepInto, SIGNAL(triggered()), mainWindow, SLOT(debugStepInto()));
     QObject::connect(actionStepOver, SIGNAL(triggered()), mainWindow, SLOT(debugStepOver()));
+    QObject::connect(actionStepOut, SIGNAL(triggered()), mainWindow, SLOT(debugStepOut()));
     QObject::connect(actionSprites, SIGNAL(triggered()), mainWindow, SLOT(debugSpriteViewer()));
 
     setFocusPolicy(Qt::ClickFocus);

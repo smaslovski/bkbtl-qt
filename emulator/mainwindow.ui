@@ -102,6 +102,7 @@
     <addaction name="separator"/>
     <addaction name="actionDebugStepInto"/>
     <addaction name="actionDebugStepOver"/>
+    <addaction name="actionDebugStepOut"/>
     <addaction name="separator"/>
     <addaction name="actionDebugClearConsole"/>
     <addaction name="actionDebugRemoveAllBreakpoints"/>
@@ -402,6 +403,18 @@
    </property>
    <property name="shortcut">
     <string>F10</string>
+   </property>
+  </action>
+  <action name="actionDebugStepOut">
+   <property name="icon">
+    <iconset resource="QtBkBtl.qrc">
+     <normaloff>:/images/iconStepOut.svg</normaloff>:/images/iconStepOut.svg</iconset>
+   </property>
+   <property name="text">
+    <string>Step Out</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+F10</string>
    </property>
   </action>
   <action name="actionDebugMemoryMapView">

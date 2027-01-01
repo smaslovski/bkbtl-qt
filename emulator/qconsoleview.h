@@ -117,6 +117,8 @@ public:
     void cmdPrintRegisterPSW(const ConsoleCommandParams& params);
     void cmdStepInto(const ConsoleCommandParams& params);
     void cmdStepOver(const ConsoleCommandParams& params);
+    void cmdStepOut(const ConsoleCommandParams& params);
+    void cmdPrintCallStack(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtAddress(const ConsoleCommandParams& params);
     void cmdPrintDisassembleAtPC(const ConsoleCommandParams& params);
     void cmdAssembleAtAddress(const ConsoleCommandParams& params);

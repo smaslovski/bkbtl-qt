@@ -40,6 +40,8 @@ static bool m_okEmulatorStepOver = false;  // The temporary breakpoint is the en
 static EmulatorStopReason m_EmulatorStopReason = STOP_USER;
 static EmulatorBreakpointStop m_EmulatorBreakpointStop;
 static EmulatorStopReason m_EmulatorEventReason = STOP_MEMORY;  // For the stop which is asked, but not done yet
+static int m_EmulatorStepOutSP = -1;  // Step Out is done when SP is above this; -1 = no Step Out
+static quint16 m_wEmulatorStepOutAddress = 0;  // The subroutine to return from
 static bool m_okEmulatorStepInto = false;  // Inside Emulator_StepInto(), only the ordinary history callbacks work
 int m_wEmulatorWatchesCount = 0;
 quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 0177777, the end of the list
@@ -460,6 +462,7 @@ void Emulator_Stop(EmulatorStopReason reason)
 
     Emulator_SetTempCPUBreakpoint(0177777);
     m_okEmulatorStepOver = false;
+    m_EmulatorStepOutSP = -1;
 
     if (okWasRunning && reason != STOP_STEP)
     {
@@ -473,6 +476,10 @@ void Emulator_Stop(EmulatorStopReason reason)
                     .arg("%1", Emulator_BreakpointToString(m_EmulatorBreakpointStop.breakpoint));
             break;
         case STOP_ADDRESS:    message = QCoreApplication::translate("Emulator", "  Stopped at %1: address reached."); break;
+        case STOP_RETURN:
+            message = QCoreApplication::translate("Emulator", "  Stopped at %1: returned from %2.")
+                    .arg("%1", QString("%1").arg(m_wEmulatorStepOutAddress, 6, 8, QLatin1Char('0')));
+            break;
         default:              message = QCoreApplication::translate("Emulator", "  Stopped at %1 by user."); break;
         }
         const QString address = QString("%1").arg(g_pBoard->GetCPU()->GetPC(), 6, 8, QLatin1Char('0'));
@@ -517,7 +524,7 @@ static FrameResult Emulator_RunFrame()
     if (g_pBoard->IsFrameStart())
         Emulator_ProcessKeyEvent();
 
-    bool okBreakpoints = !m_EmulatorBreakpoints.isEmpty() || m_wEmulatorTempCPUBreakpoint != 0177777;
+    bool okBreakpoints = !m_EmulatorBreakpoints.isEmpty() || m_wEmulatorTempCPUBreakpoint != 0177777 || m_EmulatorStepOutSP >= 0;
     g_pBoard->SetBreakpointCallback(okBreakpoints ? Emulator_Breakpoint_Callback : nullptr);
 
     bool okMemory = false;
@@ -577,6 +584,17 @@ void Emulator_StepOver()
     Emulator_SetTempCPUBreakpoint((quint16)(pc + length * 2));
     m_okEmulatorStepOver = true;
     Emulator_Start();
+}
+
+bool Emulator_StepOut()
+{
+    const QVector<EmulatorCall>& calls = Emulator_GetCallStack();
+    if (calls.isEmpty())
+        return false;
+    m_EmulatorStepOutSP = calls.last().sp;
+    m_wEmulatorStepOutAddress = calls.last().address;
+    Emulator_Start();
+    return true;
 }
 
 void Emulator_Reset()
@@ -838,6 +856,11 @@ static bool CALLBACK Emulator_Breakpoint_Callback(const CProcessor* pProc, uint1
         m_EmulatorStopReason = m_okEmulatorStepOver ? STOP_STEP : STOP_ADDRESS;
         return true;
     }
+    if (m_EmulatorStepOutSP >= 0 && pProc->GetSP() > m_EmulatorStepOutSP)
+    {
+        m_EmulatorStopReason = STOP_RETURN;
+        return true;
+    }
     return false;
 }
 
@@ -965,10 +988,55 @@ const InstructionRecord& Emulator_GetHistoryRecord(int index)
     return m_InstrHistory[(m_InstrHistoryHead - 1 - index) & (INSTR_HISTORY_SIZE - 1)];
 }
 
+// Call stack, see Emulator_GetCallStack()
+static QVector<EmulatorCall> m_EmulatorCalls;
+static bool m_okEmulatorNewCall = false;  // The last instruction was JSR, it is not in the call stack yet
+static EmulatorCall m_EmulatorNewCall;
+static int m_EmulatorNewCallLink = 0;     // Link register of JSR
+
 void Emulator_ClearHistory()
 {
     m_InstrHistoryHead = 0;
     m_InstrHistoryLength = 0;
+    m_EmulatorCalls.clear();
+    m_okEmulatorNewCall = false;
+}
+
+// Remove the calls which have returned
+static void Emulator_DropCalls(quint16 sp)
+{
+    while (!m_EmulatorCalls.isEmpty() && sp > m_EmulatorCalls.last().sp)
+        m_EmulatorCalls.removeLast();
+}
+static void Emulator_AddCall(const EmulatorCall& call)
+{
+    // A call from the same stack level replaces the old one, like JSR PC, @(SP)+
+    while (!m_EmulatorCalls.isEmpty() && call.sp >= m_EmulatorCalls.last().sp)
+        m_EmulatorCalls.removeLast();
+    m_EmulatorCalls.append(call);
+}
+// JSR is seen before it is executed, the address of the subroutine is known only after that
+static void Emulator_FinishNewCall(const CProcessor* pProc, quint16 pc, quint16 sp)
+{
+    if (!m_okEmulatorNewCall)
+        return;
+    m_okEmulatorNewCall = false;
+
+    // JSR could fail with a bus error: check that the return address is in its place
+    int addrtype;
+    const quint16 link = m_EmulatorNewCallLink == 7 ? g_pBoard->GetWordView(sp, false, &addrtype) : pProc->GetReg(m_EmulatorNewCallLink);
+    if (link != m_EmulatorNewCall.returnAddress)
+        return;
+    m_EmulatorNewCall.address = pc;
+    m_EmulatorNewCall.sp = sp;
+    Emulator_AddCall(m_EmulatorNewCall);
+}
+const QVector<EmulatorCall>& Emulator_GetCallStack()
+{
+    const CProcessor* pProc = g_pBoard->GetCPU();
+    Emulator_FinishNewCall(pProc, pProc->GetPC(), pProc->GetSP());
+    Emulator_DropCalls(pProc->GetSP());
+    return m_EmulatorCalls;
 }
 
 // Take the next slot of the history ring; the caller fills the record
@@ -1015,6 +1083,16 @@ void CALLBACK Emulator_Instruction_Callback(const CProcessor* pProc, uint16_t ad
     record.psw = pProc->GetPSW();
     record.interrupt = false;
 
+    Emulator_FinishNewCall(pProc, address, pProc->GetSP());
+    Emulator_DropCalls(pProc->GetSP());
+    if ((opcode & 0177000) == PI_JSR)
+    {
+        const bool okLong = (opcode & 060) == 060 || (opcode & 027) == 027;  // The second word: X(R), @X(R), #X, @#X
+        m_EmulatorNewCall = { 0, address, (quint16)(address + (okLong ? 4 : 2)), 0, false, 0 };
+        m_EmulatorNewCallLink = (opcode >> 6) & 7;
+        m_okEmulatorNewCall = true;
+    }
+
 #if !defined(PRODUCT)
     quint32 dwTrace = g_pBoard->GetTrace();
     if ((dwTrace & TRACE_CPU) == 0)
@@ -1047,6 +1125,11 @@ bool CALLBACK Emulator_Interrupt_Callback(const CProcessor* pProc, uint16_t oldP
     record.words[2] = pProc->GetPSW();
     record.psw = pProc->GetPSW();
     record.interrupt = true;
+
+    const quint16 sp = pProc->GetSP();
+    Emulator_FinishNewCall(pProc, oldPc, (quint16)(sp + 4));  // Without PC and PSW put by the interrupt
+    Emulator_DropCalls((quint16)(sp + 4));
+    Emulator_AddCall({ pProc->GetPC(), oldPc, oldPc, sp, true, vector });
 
 #if !defined(PRODUCT)
     if ((g_pBoard->GetTrace() & TRACE_CPUINT) != 0)

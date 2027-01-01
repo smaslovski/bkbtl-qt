@@ -113,6 +113,7 @@ enum EmulatorStopReason
     STOP_INTERRUPT,   // Before the first instruction of the interrupt handler
     STOP_ADDRESS,     // Reached the address given to Emulator_SetTempCPUBreakpoint()
     STOP_STEP,        // Step Into or Step Over is done
+    STOP_RETURN,      // Step Out is done
 };
 
 void Emulator_Start();
@@ -120,6 +121,23 @@ void Emulator_Stop(EmulatorStopReason reason = STOP_USER);
 EmulatorStopReason Emulator_GetStopReason();  // The reason of the last stop
 void Emulator_StepInto();  // Execute one instruction; the devices get the time it takes. In WAIT: go to the next interrupt
 void Emulator_StepOver();  // The same, but a call or a loop is executed as a whole: then the emulator is left running
+// Run until the return from the current subroutine or interrupt handler; the emulator is left running.
+// Returns false if the call stack is empty
+bool Emulator_StepOut();
+
+// Call stack: the subroutines and the interrupt handlers which have not returned yet.
+// It is collected while the program runs, since the reset or since the state was loaded. A call ends when SP goes
+// above the place where the return address was put, no matter which instruction does it
+struct EmulatorCall
+{
+    quint16 address;        // The subroutine or the handler
+    quint16 caller;         // The instruction JSR; for an interrupt, the address where the program was
+    quint16 returnAddress;
+    quint16 sp;             // SP after the call
+    bool    interrupt;
+    quint16 vector;         // For an interrupt
+};
+const QVector<EmulatorCall>& Emulator_GetCallStack();  // The current one is the last
 void Emulator_Reset();
 bool Emulator_SystemFrame();  // Returns false if stopped in the middle, see Emulator_GetStopReason(); the next call continues
 float Emulator_GetUptime();  // BK uptime, in seconds

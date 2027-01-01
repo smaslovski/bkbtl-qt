@@ -314,6 +314,7 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  hXXXX      Enter hex words from hex address XXXX; hbXXXX for bytes.\r\n"
             "             If the address of words starts with b, put a space or 0 before it: h b100\r\n"
             "             Values are separated by spaces or commas, Esc or an empty line to exit\r\n"
+            "  k          Show the call stack: subroutines and interrupts, the current one is the first\r\n"
             "  m          Memory dump at current address\r\n"
             "  mXXXXXX    Memory dump at address XXXXXX\r\n"
             "  mXXXXXX YYYYYY  Set memory value at address XXXXXX\r\n"
@@ -327,6 +328,7 @@ void QConsoleView::cmdShowHelp(const ConsoleCommandParams& /*params*/)
             "  rN XXXXXX  Set register N to value XXXXXX; N=0..7,ps\r\n"
             "  s          Step Into; execute one instruction\r\n"
             "  so         Step Over; run and stop after the current instruction\r\n"
+            "  sr         Step Out; run until the return from the current subroutine or interrupt\r\n"
 #if !defined(PRODUCT)
             "  t          Trace on/off to trace.log file\r\n"
             "  tXXXXXX    Set the trace flags: 1=ROM, 2=RAM instructions, 4=interrupts, 100=floppy\r\n"
@@ -442,6 +444,41 @@ void QConsoleView::cmdStepOver(const ConsoleCommandParams &)
         Global_UpdateMenu();
     else
         Global_UpdateAllViews();
+}
+
+void QConsoleView::cmdStepOut(const ConsoleCommandParams &)
+{
+    if (!checkStopped()) return;
+
+    if (Emulator_StepOut())
+        Global_UpdateMenu();
+    else
+        this->print(tr("  The call stack is empty.\r\n"));
+}
+
+void QConsoleView::cmdPrintCallStack(const ConsoleCommandParams &)
+{
+    const int MAX_LINES = 20;  // An endless recursion can have thousands
+
+    const QVector<EmulatorCall>& calls = Emulator_GetCallStack();
+    if (calls.isEmpty())
+        this->print(tr("  The call stack is empty.\r\n"));
+
+    for (int i = calls.size() - 1; i >= 0; i--)
+    {
+        if (calls.size() - 1 - i >= MAX_LINES)
+        {
+            this->printLine(tr("  ... and %1 more").arg(i + 1));
+            break;
+        }
+        const EmulatorCall& call = calls.at(i);
+        if (call.interrupt)
+            this->printLine(QString::asprintf("  %06ho  INT %03ho %s ", call.address, call.vector, Emulator_GetInterruptName(call.vector))
+                    + tr("at %1").arg(call.caller, 6, 8, QLatin1Char('0')));
+        else
+            this->printLine(QString::asprintf("  %06ho  ", call.address)
+                    + tr("called from %1, return to %2").arg(call.caller, 6, 8, QLatin1Char('0')).arg(call.returnAddress, 6, 8, QLatin1Char('0')));
+    }
 }
 
 void QConsoleView::cmdPrintDisassembleAtAddress(const ConsoleCommandParams & params)
@@ -968,6 +1005,8 @@ static ConsoleCommands[] =
     { _T("rps"), &QConsoleView::cmdPrintRegisterPSW },
     { _T("s"), &QConsoleView::cmdStepInto },
     { _T("so"), &QConsoleView::cmdStepOver },
+    { _T("sr"), &QConsoleView::cmdStepOut },
+    { _T("k"), &QConsoleView::cmdPrintCallStack },
     { _T("d%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
     { _T("D%ho"), &QConsoleView::cmdPrintDisassembleAtAddress },
     { _T("d"), &QConsoleView::cmdPrintDisassembleAtPC },
