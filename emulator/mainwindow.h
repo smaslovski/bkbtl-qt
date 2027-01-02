@@ -18,6 +18,7 @@ class QTapeView;
 class QLabel;
 class QSettings;
 class McpServer;
+class VideoRecorder;
 
 namespace Ui
 {
@@ -49,6 +50,11 @@ public:
     void focusConsole();
     QString consoleExecute(const QStringList& lines);  // Commands of the debugger console; returns the output
     void startMcpServer(quint16 port);
+    // The screen and the sound go to the file .mp4 or .avi until stopVideo(). Return false and the message if failed
+    // scanlines: -1 = as in the window, also when it changes
+    bool startVideo(const QString& filename, int screenMode, int scanlines, QString* pError);
+    bool stopVideo(QString* pError);
+    const VideoRecorder* videoRecorder() const { return m_videoRecorder; }
 
 public:
     void saveStateImage(const QString& filename);
@@ -62,6 +68,8 @@ public slots:
     void saveScreenshot();
     void saveScreenshotAs();
     void screenshotToClipboard();
+    void recordVideo();
+    void videoFailed(const QString& message);
     void helpAbout();
     void emulatorFrame();
     void emulatorRun();
@@ -133,16 +141,19 @@ private:
     QDockWidget* m_dockTape;
 
     McpServer* m_mcpServer;
+    VideoRecorder* m_videoRecorder;
 
     QLabel* m_statusLabelInfo;
     QLabel* m_statusLabelFrames;
     QLabel* m_statusLabelUptime;
+    QLabel* m_statusLabelVideo;  // Shown only while the video is being recorded
 
     QElapsedTimer m_frameElapsed;  // Wall-clock pacing for emulatorFrame()
     double m_frameLeftover;        // Accumulated milliseconds not yet turned into frames
     qint64 m_frameLastNs;          // m_frameElapsed time of the last emulatorFrame() call, in nanoseconds
 
     void setConfiguration(int configuration);
+    void updateVideoStatus();
     void applyScanlines();
     void updateCentralWidgetSize();
     void shrinkToContents();

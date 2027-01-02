@@ -30,6 +30,7 @@
 #include "qspriteview.h"
 #include "qteletypeview.h"
 #include "qtapeview.h"
+#include "videorec.h"
 #include "faketape.h"
 #include "qscripting.h"
 #include "Emulator.h"
@@ -49,6 +50,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionFileScreenshot, SIGNAL(triggered()), this, SLOT(saveScreenshot()));
     QObject::connect(ui->actionFileScreenshotAs, SIGNAL(triggered()), this, SLOT(saveScreenshotAs()));
     QObject::connect(ui->actionFileScreenshotToClipboard, SIGNAL(triggered()), this, SLOT(screenshotToClipboard()));
+    QObject::connect(ui->actionFileRecordVideo, SIGNAL(triggered()), this, SLOT(recordVideo()));
     QObject::connect(ui->actionScriptRun, SIGNAL(triggered()), this, SLOT(scriptRun()));
     QObject::connect(ui->actionFileExit, SIGNAL(triggered()), this, SLOT(close()));
     QObject::connect(ui->actionEmulatorRun, SIGNAL(triggered()), this, SLOT(emulatorRun()));
@@ -128,6 +130,8 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->actionDebugStepOver->setShortcuts({ QKeySequence(Qt::Key_F10), QKeySequence(Qt::SHIFT + Qt::Key_F11) });
 
     m_mcpServer = new McpServer(this);
+    m_videoRecorder = new VideoRecorder(this);
+    QObject::connect(m_videoRecorder, &VideoRecorder::failed, this, &MainWindow::videoFailed, Qt::QueuedConnection);
 
     // Views
     m_screen = new QEmulatorScreen();
@@ -206,6 +210,10 @@ MainWindow::MainWindow(QWidget *parent) :
     m_statusLabelFrames = new QLabel(this);
     m_statusLabelUptime = new QLabel(this);
     statusBar()->addWidget(m_statusLabelInfo, 600);
+    m_statusLabelVideo = new QLabel(this);
+    m_statusLabelVideo->setStyleSheet("color: red");
+    m_statusLabelVideo->hide();
+    statusBar()->addPermanentWidget(m_statusLabelVideo, 150);
     statusBar()->addPermanentWidget(m_statusLabelFrames, 150);
     statusBar()->addPermanentWidget(m_statusLabelUptime, 150);
 
@@ -240,6 +248,7 @@ MainWindow::~MainWindow()
     delete m_statusLabelInfo;
     delete m_statusLabelFrames;
     delete m_statusLabelUptime;
+    delete m_statusLabelVideo;
 }
 
 void MainWindow::showEvent(QShowEvent *e)
@@ -274,6 +283,10 @@ void MainWindow::changeEvent(QEvent *e)
 void MainWindow::closeEvent(QCloseEvent * event)
 {
     saveSettings(Global_getSettings());
+
+    QString error;
+    if (!stopVideo(&error))
+        AlertWarning(error);
 
     QMainWindow::closeEvent(event);
 }
@@ -337,6 +350,8 @@ void MainWindow::updateMenu()
     ui->actionSoundAY->setChecked(Settings_GetSoundAY());
     ui->actionNumPadJoystick->setChecked(Settings_GetNumPadJoystick());
     ui->actionDebugMcpServer->setChecked(m_mcpServer->isActive());
+    ui->actionFileRecordVideo->setChecked(m_videoRecorder->isActive());
+    ui->actionFileRecordVideo->setText(m_videoRecorder->isActive() ? tr("Stop Recording Video") : tr("Record Video..."));
 
     ui->actionViewKeyboard->setChecked(m_keyboard->isVisible());
     ui->actionViewTape->setChecked(m_dockTape->isVisible());
@@ -460,6 +475,8 @@ void MainWindow::showUptime(int uptimeMillisec)
     char buffer[20];
     _snprintf(buffer, 20, "%02d:%02d:%02d", hours, minutes, seconds);
     m_statusLabelUptime->setText(tr("Uptime: %1").arg(buffer));
+
+    updateVideoStatus();
 }
 void MainWindow::showFps(double framesPerSecond)
 {
@@ -617,6 +634,93 @@ void MainWindow::screenshotToClipboard()
     QClipboard *clipboard = QGuiApplication::clipboard();
     clipboard->clear();
     clipboard->setImage(image);
+}
+
+void MainWindow::recordVideo()
+{
+    QString error;
+    if (m_videoRecorder->isActive())
+    {
+        const QString fileName = m_videoRecorder->fileName();
+        if (stopVideo(&error))
+            statusBar()->showMessage(tr("The video is saved to %1").arg(fileName), 10000);
+        else
+            AlertWarning(error);
+        return;
+    }
+
+    QFileDialog dlg;
+    dlg.setAcceptMode(QFileDialog::AcceptSave);
+    dlg.setWindowTitle(tr("Record Video"));
+    QStringList filters(tr("AVI video, lossless (*.avi)"));
+    if (VideoRecorder::isMp4Available())
+        filters.prepend(tr("MP4 video (*.mp4)"));
+    dlg.setNameFilters(filters);
+    // Also when the other type is selected. Qt emits the signal with an empty string too, when the dialog opens
+    auto setSuffix = [&dlg](const QString& filter)
+    {
+        if (filter.contains("*.mp4"))
+            dlg.setDefaultSuffix("mp4");
+        else if (filter.contains("*.avi"))
+            dlg.setDefaultSuffix("avi");
+    };
+    setSuffix(filters.first());
+    QObject::connect(&dlg, &QFileDialog::filterSelected, setSuffix);
+    // The dialogs of some desktops check the name without the added suffix, so the question is asked here
+    dlg.setOption(QFileDialog::DontConfirmOverwrite);
+    if (dlg.exec() == QDialog::Accepted)
+    {
+        setSuffix(dlg.selectedNameFilter());
+        const QString fileName = dlg.selectedFiles().at(0);
+        if ((!QFile::exists(fileName) || AlertOkCancel(tr("The file exists already. Replace it?\n%1").arg(fileName))) &&
+                !startVideo(fileName, m_screen->mode(), -1, &error))
+            AlertWarning(error);
+    }
+    updateMenu();  // The click has changed the check mark
+}
+
+bool MainWindow::startVideo(const QString& filename, int screenMode, int scanlines, QString* pError)
+{
+    const bool ok = m_videoRecorder->start(filename, screenMode, scanlines, pError);
+    if (ok)
+        Emulator_SetVideoRecorder(m_videoRecorder);
+    updateVideoStatus();
+    updateMenu();
+    return ok;
+}
+
+bool MainWindow::stopVideo(QString* pError)
+{
+    if (!m_videoRecorder->isActive())
+        return true;
+    Emulator_SetVideoRecorder(nullptr);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = m_videoRecorder->stop(pError);
+    QApplication::restoreOverrideCursor();
+    updateVideoStatus();
+    updateMenu();
+    return ok;
+}
+
+// The recorder has stopped by itself
+void MainWindow::videoFailed(const QString& message)
+{
+    if (!m_videoRecorder->isActive())  // Otherwise the next recording is on already
+        Emulator_SetVideoRecorder(nullptr);
+    updateVideoStatus();
+    updateMenu();
+    AlertWarning(message);
+}
+
+void MainWindow::updateVideoStatus()
+{
+    const bool active = m_videoRecorder->isActive();
+    if (active)
+    {
+        const int seconds = (int)m_videoRecorder->seconds();
+        m_statusLabelVideo->setText(QString("REC %1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0')));
+    }
+    m_statusLabelVideo->setVisible(active);
 }
 
 void MainWindow::helpAbout()

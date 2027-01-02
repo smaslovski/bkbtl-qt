@@ -7,6 +7,8 @@
 #include "emubase/Board.h"
 #include "breakcond.h"
 
+class VideoRecorder;
+
 //////////////////////////////////////////////////////////////////////
 
 const int MAX_WATCHESCOUNT = 16;
@@ -28,6 +30,9 @@ extern quint16 g_wEmulatorPrevPpuPC;  // Previous PC value
 void Emulator_SetSound(bool enable);
 void Emulator_SetCovox(int mode);  // COVOX_OFF, COVOX_MONO or COVOX_STEREO
 void Emulator_SetSoundAY(bool enable);
+
+// It gets the sound and the screen of each frame, with any speed and even if the sound is off; nullptr = none
+void Emulator_SetVideoRecorder(VideoRecorder* pRecorder);
 bool Emulator_Init();
 bool Emulator_InitConfiguration(BKConfiguration configuration);
 void Emulator_Done();

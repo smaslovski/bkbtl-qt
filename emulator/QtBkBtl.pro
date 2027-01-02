@@ -18,6 +18,7 @@ SOURCES += main.cpp \
     analysis.cpp \
     mcpserver.cpp \
     mcptools.cpp \
+    videorec.cpp \
     qscreen.cpp \
     qkeyboardview.cpp \
     qdebugview.cpp \
@@ -47,6 +48,7 @@ HEADERS += mainwindow.h \
     analysis.h \
     mcpserver.h \
     mcptools.h \
+    videorec.h \
     main.h \
     qscreen.h \
     qkeyboardview.h \

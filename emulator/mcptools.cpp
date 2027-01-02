@@ -25,6 +25,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "faketape.h"
 #include "mainwindow.h"
 #include "mcptools.h"
+#include "videorec.h"
 
 const int MCP_MAXFRAMES = 30000;    // 10 minutes of the BK time
 const int MCP_MAXRUNTIME = 30000;   // Milliseconds of the real time: the window doesn't respond meanwhile
@@ -222,6 +223,9 @@ static void Tool_Status(const QJsonObject&, McpToolResult& result)
     text += "\nFolder of the tape files: " + Settings_GetTapeFolder();
     if (Analysis_IsCoverageOn())
         text += "\nThe coverage is being recorded";
+    const VideoRecorder* pRecorder = Global_getMainWindow()->videoRecorder();
+    if (pRecorder->isActive())
+        text += QString("\nThe video is being recorded: %1 s, %2").arg(pRecorder->seconds(), 0, 'f', 1).arg(pRecorder->fileName());
     result.text = text;
 }
 
@@ -684,6 +688,53 @@ static void Tool_State(const QJsonObject& args, McpToolResult& result)
                 : "The state is loaded, the emulator is paused.\n" + GetStateText();
 }
 
+static QString ScreenSizeToString(int mode)
+{
+    int width, height;
+    Emulator_GetScreenSize(mode, &width, &height);
+    return QString("%1x%2").arg(width).arg(height);
+}
+
+static void Tool_RecordVideo(const QJsonObject& args, McpToolResult& result)
+{
+    MainWindow* pWindow = Global_getMainWindow();
+    const VideoRecorder* pRecorder = pWindow->videoRecorder();
+    const QString path = args.value("path").toString();
+    QString error;
+    if (args.value("action").toString() == "start")
+    {
+        // It doesn't depend on the window, so the same request always makes the same video
+        const QString size = args.value("size").toString("1024x768");
+        const int scanlines = args.value("scanlines").toInt(0);
+        int mode = 0;
+        while (mode < 10 && ScreenSizeToString(mode) != size)
+            mode += 2;
+        if (args.value("color").toBool(true))  // The modes go in pairs: black and white, color
+            mode++;
+        if (path.isEmpty())
+            Fail(result, "The path is empty");
+        else if (scanlines > 0 && !Emulator_HasScanlines(mode))
+            Fail(result, QString("There are no scanlines in the size %1, only in 1024x768 and 1536x1024").arg(ScreenSizeToString(mode)));
+        else if (QFile::exists(path) && !args.value("overwrite").toBool(false))
+            Fail(result, "The file exists already. Use overwrite to replace it: " + path);
+        else if (!pWindow->startVideo(QFileInfo(path).absoluteFilePath(), mode, scanlines, &error))
+            Fail(result, error);
+        else
+        {
+            result.text = QString("Recording in %1, %2").arg((mode & 1) ? "color" : "black and white").arg(ScreenSizeToString(mode));
+            if (Emulator_HasScanlines(mode))
+                result.text += QString(", scanlines %1%").arg(scanlines);
+            result.text += " to " + pRecorder->fileName();
+        }
+    }
+    else if (!pRecorder->isActive())
+        Fail(result, "No video is being recorded");
+    else if (!pWindow->stopVideo(&error))
+        Fail(result, error);
+    else
+        result.text = QString("The video is saved: %1 s, %2").arg(pRecorder->seconds(), 0, 'f', 2).arg(pRecorder->fileName());
+}
+
 static void Tool_Disk(const QJsonObject& args, McpToolResult& result)
 {
     const int slot = args.value("drive").toString()[0].toLatin1() - 'A';
@@ -865,6 +916,19 @@ static const McpTool TOOLS[] =
         " \"path\": {\"type\": \"string\", \"description\": \"Full path, usually *.bkst\"},"
         " \"overwrite\": {\"type\": \"boolean\", \"description\": \"save: replace the existing file. Default false\"}}",
         "[\"action\", \"path\"]", Tool_State
+    },
+    {
+        "record_video", false,
+        "Record the screen and the sound to a video file, 50 frames a second. The time in the video is the BK time: "
+        "with the tool run the video is made faster than the real time, and it is the same. Nothing is recorded on pause.",
+        "{\"action\": {\"type\": \"string\", \"enum\": [\"start\", \"stop\"]},"
+        " \"path\": {\"type\": \"string\", \"description\": \"start: full path. *.mp4 needs the program ffmpeg; *.avi is lossless and needs nothing\"},"
+        " \"color\": {\"type\": \"boolean\", \"description\": \"start: true: 4 colors, false: black and white. Default true\"},"
+        " \"size\": {\"type\": \"string\", \"enum\": [\"512x256\", \"512x384\", \"768x512\", \"896x512\", \"1024x768\", \"1536x1024\"],"
+        " \"description\": \"start: default 1024x768, it has the proportions of the real screen. 512x256 is the pixels as they are, so it looks flattened\"},"
+        " \"scanlines\": {\"type\": \"integer\", \"minimum\": 0, \"maximum\": 100, \"description\": \"start: only for 1024x768 and 1536x1024: opacity of the dark lines, 100 is black, 0 is none. Default 0\"},"
+        " \"overwrite\": {\"type\": \"boolean\", \"description\": \"start: replace the existing file. Default false\"}}",
+        "[\"action\"]", Tool_RecordVideo
     },
     {
         "disk", false,

@@ -19,6 +19,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "faketape.h"
 #include "emubase/Emubase.h"
 #include "qsoundout.h"
+#include "videorec.h"
 #include <QTime>
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,7 @@ int m_wEmulatorWatchesCount = 0;
 quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 0177777, the end of the list
 
 static bool m_okEmulatorSound = false;
+static VideoRecorder* m_pEmulatorVideoRecorder = nullptr;
 static int m_nEmulatorCovox = COVOX_OFF;
 static int m_nEmulatorScanlines = 100;
 
@@ -73,6 +75,7 @@ static int m_EmulatorKeyQueueCount = 0;
 void CALLBACK Emulator_TeletypeCallback(quint8 symbol);
 
 void CALLBACK Emulator_FeedDAC(unsigned short l, unsigned short r);
+static void Emulator_UpdateSoundCallback();
 
 //Прототип функции преобразования экрана
 // Input:
@@ -252,10 +255,7 @@ bool Emulator_Init()
     Emulator_ClearHistory();
 
     g_sound = new QSoundOut();
-    if (m_okEmulatorSound)
-    {
-        g_pBoard->SetSoundGenCallback(Emulator_FeedDAC);
-    }
+    Emulator_UpdateSoundCallback();
 
     m_nUptimeFrameCount = 0;
     m_dwEmulatorUptime = 0;
@@ -1200,6 +1200,9 @@ bool Emulator_SystemFrame()
 // The work to do after each completed frame
 static void Emulator_FrameCompleted()
 {
+    if (m_pEmulatorVideoRecorder != nullptr)
+        m_pEmulatorVideoRecorder->addFrame();
+
     FakeTape_Process();
 
     // Calculate frames per second
@@ -1852,9 +1855,6 @@ static unsigned short Emulator_MixCovox(unsigned short value, quint8 covox)
 
 void CALLBACK Emulator_FeedDAC(unsigned short l, unsigned short r)
 {
-    if (g_sound == nullptr || !m_okEmulatorSound || m_okEmulatorFast)
-        return;
-
     if (m_nEmulatorCovox != COVOX_OFF)
     {
         quint16 port = g_pBoard->GetPrinterOutPort();
@@ -1864,7 +1864,10 @@ void CALLBACK Emulator_FeedDAC(unsigned short l, unsigned short r)
         r = Emulator_MixCovox(r, right);
     }
 
-    g_sound->FeedDAC(l, r);
+    if (m_pEmulatorVideoRecorder != nullptr)
+        m_pEmulatorVideoRecorder->addSample((qint16)l, (qint16)r);
+    if (g_sound != nullptr && m_okEmulatorSound && !m_okEmulatorFast)
+        g_sound->FeedDAC(l, r);
 }
 
 void Emulator_SetCovox(int mode)
@@ -1881,13 +1884,19 @@ void Emulator_SetSoundAY(bool enable)
 void Emulator_SetSound(bool enable)
 {
     m_okEmulatorSound = enable;
+    Emulator_UpdateSoundCallback();
+}
+
+void Emulator_SetVideoRecorder(VideoRecorder* pRecorder)
+{
+    m_pEmulatorVideoRecorder = pRecorder;
+    Emulator_UpdateSoundCallback();
+}
+
+static void Emulator_UpdateSoundCallback()
+{
     if (g_pBoard != nullptr)
-    {
-        if (enable)
-            g_pBoard->SetSoundGenCallback(Emulator_FeedDAC);
-        else
-            g_pBoard->SetSoundGenCallback(nullptr);
-    }
+        g_pBoard->SetSoundGenCallback((m_okEmulatorSound || m_pEmulatorVideoRecorder != nullptr) ? Emulator_FeedDAC : nullptr);
 }
 
 void CALLBACK Emulator_TeletypeCallback(quint8 symbol)

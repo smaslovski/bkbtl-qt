@@ -35,6 +35,7 @@
     <addaction name="actionFileScreenshot"/>
     <addaction name="actionFileScreenshotAs"/>
     <addaction name="actionFileScreenshotToClipboard"/>
+    <addaction name="actionFileRecordVideo"/>
     <addaction name="separator"/>
     <addaction name="actionScriptRun"/>
     <addaction name="separator"/>
@@ -177,6 +178,7 @@
    <addaction name="separator"/>
    <addaction name="actionSoundEnabled"/>
    <addaction name="actionFileScreenshot"/>
+   <addaction name="actionFileRecordVideo"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
   <action name="actionFileExit">
@@ -598,6 +600,18 @@
    </property>
    <property name="toolTip">
     <string>The dark lines of the modes 1024 x 768 and 1536 x 1024</string>
+   </property>
+  </action>
+  <action name="actionFileRecordVideo">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="icon">
+    <iconset resource="QtBkBtl.qrc">
+     <normaloff>:/images/iconRecord.svg</normaloff>:/images/iconRecord.svg</iconset>
+   </property>
+   <property name="text">
+    <string>Record Video...</string>
    </property>
   </action>
   <action name="actionSoundCovox">
