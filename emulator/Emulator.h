@@ -175,6 +175,9 @@ void Emulator_ProcessKeyEvent();
 void Emulator_OnUpdate();
 quint16 Emulator_GetChangeRamStatus(quint16 address);
 
+// After the change of the machine: the same disks as before, for the empty drives
+void Emulator_AttachRememberedFloppies();
+
 bool Emulator_SaveImage(const QString &sFilePath);
 bool Emulator_LoadImage(const QString &sFilePath);
 

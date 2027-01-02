@@ -1338,8 +1338,7 @@ void CMotherboard::LoadFromImage(const uint8_t* pImage)
 {
     // Board data
     const uint16_t* pwImage = reinterpret_cast<const uint16_t*>(pImage + 32);
-    m_Configuration = *pwImage++; //TODO: call SetConfiguration() instead
-    m_pCPU->SetVM1G((m_Configuration & BK_COPT_VM1G) != 0);  // The saved state defines the processor variant
+    SetConfiguration(*pwImage++);  // The saved state defines the machine and the processor variant
     ResetFrame();
     m_frameTicks = *pwImage++ % 10000;
     m_frameProcTicks = *pwImage++ % ((m_Configuration & BK_COPT_BK0011) ? 8 : 6);

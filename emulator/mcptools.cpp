@@ -736,12 +736,7 @@ static void Tool_Configure(const QJsonObject& args, McpToolResult& result)
             return;
         }
         Settings_SetConfiguration(item.configuration);
-        for (int slot = 0; slot < 4 && (item.configuration & BK_COPT_FDD) != 0; slot++)  // The same disks as before
-        {
-            const QString path = Settings_GetFloppyFilePath(slot);
-            if (!path.isEmpty() && !g_pBoard->IsFloppyImageAttached(slot))
-                g_pBoard->AttachFloppyImage(slot, qPrintable(path));
-        }
+        Emulator_AttachRememberedFloppies();
         result.text += QString("The machine is %1 now. It is reset and paused.").arg(item.name);
     }
     if (result.text.isEmpty())

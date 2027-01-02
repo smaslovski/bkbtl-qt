@@ -1838,6 +1838,19 @@ void CALLBACK Emulator_TeletypeCallback(quint8 symbol)
 }
 
 
+void Emulator_AttachRememberedFloppies()
+{
+    if ((g_nEmulatorConfiguration & BK_COPT_FDD) == 0)
+        return;
+    for (int slot = 0; slot < 4; slot++)
+    {
+        const QString path = Settings_GetFloppyFilePath(slot);
+        if (!path.isEmpty() && !g_pBoard->IsFloppyImageAttached(slot))
+            g_pBoard->AttachFloppyImage(slot, qPrintable(path));
+    }
+}
+
+
 //////////////////////////////////////////////////////////////////////
 //
 // Emulator image format - see CMotherboard::SaveToImage()
@@ -1933,7 +1946,12 @@ bool Emulator_LoadImage(const QString &sFilePath)
 
     // Restore emulator state from the image
     g_pBoard->LoadFromImage(pImage);
-    Settings_SetVM1G((g_pBoard->GetConfiguration() & BK_COPT_VM1G) != 0);  // Keep the setting and menu in sync with the state
+    // Keep the settings and the menu in sync with the state
+    const quint16 configuration = g_pBoard->GetConfiguration();
+    Settings_SetVM1G((configuration & BK_COPT_VM1G) != 0);
+    g_nEmulatorConfiguration = (BKConfiguration)(configuration & ~BK_COPT_VM1G);
+    Settings_SetConfiguration(g_nEmulatorConfiguration);
+    Emulator_AttachRememberedFloppies();  // The machine before could be without the drives
     Emulator_ClearHistory();
 
     m_dwEmulatorUptime = *(quint32*)(pImage + 16);
