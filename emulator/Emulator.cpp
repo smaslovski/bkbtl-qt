@@ -20,6 +20,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "emubase/Emubase.h"
 #include "qsoundout.h"
 #include <QTime>
+#include <algorithm>
 #include <QFile>
 #include <QRegularExpression>
 #include "analysis.h"
@@ -1290,6 +1291,14 @@ void Emulator_PrepareScreenRGB32(void* pImageBits, int screenMode)
     // Render to bitmap
     PREPARE_SCREEN_CALLBACK callback = ScreenModeReference[screenMode].callback;
     callback(pVideoBuffer, okSmallScreen, pPalette, scroll, pImageBits);
+
+    // Extended memory mode: only the upper quarter of the screen is shown
+    if (okSmallScreen)
+    {
+        const ScreenModeStruct& mode = ScreenModeReference[screenMode];
+        quint32* pImage = (quint32*)pImageBits;
+        std::fill(pImage + mode.width * mode.height / 4, pImage + mode.width * mode.height, 0xff000000);
+    }
 }
 
 #define AVERAGERGB(a, b)  ( ((((a) & 0x00fefeffUL) + ((b) & 0x00fefeffUL)) >> 1) | 0xff000000 )
@@ -1317,12 +1326,6 @@ void CALLBACK Emulator_PrepareScreenBW512x256(const quint8* pVideoBuffer, int ok
             pVideo++;
         }
     }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 512; i++)
-            *pBits++ = 0xff000000;
-    }
 }
 
 void CALLBACK Emulator_PrepareScreenColor512x256(const quint8* pVideoBuffer, int okSmallScreen, const quint32* pPalette, int scroll, void* pImageBits)
@@ -1349,12 +1352,6 @@ void CALLBACK Emulator_PrepareScreenColor512x256(const quint8* pVideoBuffer, int
 
             pVideo++;
         }
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 512; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1399,12 +1396,6 @@ void CALLBACK Emulator_PrepareScreenBW512x384(const quint8* pVideoBuffer, int ok
 
         bky++;
         if (bky >= linesToShow) break;
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (384 - 86) * 512; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1452,12 +1443,6 @@ void CALLBACK Emulator_PrepareScreenColor512x384(const quint8* pVideoBuffer, int
         bky++;
         if (bky >= linesToShow) break;
     }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (384 - 86) * 512; i++)
-            *pBits++ = 0xff000000;
-    }
 }
 
 void CALLBACK Emulator_PrepareScreenBW768x512(const quint8* pVideoBuffer, int okSmallScreen, const quint32* /*pPalette*/, int scroll, void* pImageBits)
@@ -1485,12 +1470,6 @@ void CALLBACK Emulator_PrepareScreenBW768x512(const quint8* pVideoBuffer, int ok
 
             pVideo++;
         }
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 768 * 2; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1522,12 +1501,6 @@ void CALLBACK Emulator_PrepareScreenColor768x512(const quint8* pVideoBuffer, int
 
             pVideo++;
         }
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 768 * 2; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1562,12 +1535,6 @@ void CALLBACK Emulator_PrepareScreenBW896x512(const quint8* pVideoBuffer, int ok
 
             pVideo++;
         }
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 896 * 2; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1612,12 +1579,6 @@ void CALLBACK Emulator_PrepareScreenColor896x512(const quint8* pVideoBuffer, int
             pVideo++;
         }
     }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 896 * 2; i++)
-            *pBits++ = 0xff000000;
-    }
 }
 
 void CALLBACK Emulator_PrepareScreenBW1024x768(const quint8* pVideoBuffer, int okSmallScreen, const quint32* /*pPalette*/, int scroll, void* pImageBits)
@@ -1648,12 +1609,6 @@ void CALLBACK Emulator_PrepareScreenBW1024x768(const quint8* pVideoBuffer, int o
         }
         for (int i = 0; i < 1024; i++)
             *pBits3++ = 0xff000000;
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 1024 * 3; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1690,12 +1645,6 @@ void CALLBACK Emulator_PrepareScreenColor1024x768(const quint8* pVideoBuffer, in
         for (int i = 0; i < 1024; i++)
             *pBits3++ = 0xff000000;
     }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 1024 * 3; i++)
-            *pBits++ = 0xff000000;
-    }
 }
 
 void CALLBACK Emulator_PrepareScreenBW1536x1024(const quint8* pVideoBuffer, int okSmallScreen, const quint32* /*pPalette*/, int scroll, void* pImageBits)
@@ -1728,12 +1677,6 @@ void CALLBACK Emulator_PrepareScreenBW1536x1024(const quint8* pVideoBuffer, int 
         }
         for (int i = 0; i < 1536 * 2; i++)
             *pBits3++ = 0xff000000;
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 1536 * 4; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
@@ -1773,12 +1716,6 @@ void CALLBACK Emulator_PrepareScreenColor1536x1024(const quint8* pVideoBuffer, i
         }
         for (int i = 0; i < 1536 * 2; i++)
             *pBits3++ = 0xff000000;
-    }
-    if (okSmallScreen)
-    {
-        quint32* pBits = (quint32*)pImageBits;
-        for (int i = 0; i < (256 - 64) * 1536 * 4; i++)
-            *pBits++ = 0xff000000;
     }
 }
 
