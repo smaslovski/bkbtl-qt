@@ -911,7 +911,8 @@ static const McpTool TOOLS[] =
     },
     {
         "state", false,
-        "Save the whole state of the computer to a file, or load it. Useful to repeat an experiment from the same moment. The disks are not a part of it.",
+        "Save the whole state of the computer to a file, or load it. Useful to repeat an experiment from the same moment. "
+        "Loading also selects the machine of the state. The disks are not a part of it.",
         "{\"action\": {\"type\": \"string\", \"enum\": [\"save\", \"load\"]},"
         " \"path\": {\"type\": \"string\", \"description\": \"Full path, usually *.bkst\"},"
         " \"overwrite\": {\"type\": \"boolean\", \"description\": \"save: replace the existing file. Default false\"}}",
