@@ -79,6 +79,24 @@ bool Settings_GetSoundAY()
     return value.toBool();
 }
 
+void Settings_SetScanlines(bool flag)
+{
+    Global_getSettings()->setValue("Scanlines", flag);
+}
+bool Settings_GetScanlines()
+{
+    return Global_getSettings()->value("Scanlines", true).toBool();
+}
+
+void Settings_SetScanlineOpacity(int opacity)
+{
+    Global_getSettings()->setValue("ScanlineOpacity", opacity);
+}
+int Settings_GetScanlineOpacity()
+{
+    return qBound(0, Global_getSettings()->value("ScanlineOpacity", 100).toInt(), 100);
+}
+
 void Settings_SetNumPadJoystick(bool flag)
 {
     Global_getSettings()->setValue("NumPadJoystick", flag);

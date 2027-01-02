@@ -21,6 +21,7 @@ BKBTL. If not, see <http://www.gnu.org/licenses/>. */
 #include "qsoundout.h"
 #include <QTime>
 #include <algorithm>
+#include <cmath>
 #include <QFile>
 #include <QRegularExpression>
 #include "analysis.h"
@@ -50,6 +51,7 @@ quint16 m_EmulatorWatches[MAX_WATCHESCOUNT + 1];  // The last element is always 
 
 static bool m_okEmulatorSound = false;
 static int m_nEmulatorCovox = COVOX_OFF;
+static int m_nEmulatorScanlines = 100;
 
 static long m_nFrameCount = 0;
 static QElapsedTimer m_emulatorTime;
@@ -99,21 +101,24 @@ struct ScreenModeStruct
     int width;
     int height;
     PREPARE_SCREEN_CALLBACK callback;
+    int lineHeight;  // For the modes with the scanlines: height of a BK line together with the dark lines below it
+    int darkLines;
+    double scanlinesPower;  // How the lightness of the dark lines depends on the setting, see Emulator_FillScanlines()
 }
 static ScreenModeReference[] =
 {
-    { 512, 256, Emulator_PrepareScreenBW512x256 },
-    { 512, 256, Emulator_PrepareScreenColor512x256 },
-    { 512, 384, Emulator_PrepareScreenBW512x384 },
-    { 512, 384, Emulator_PrepareScreenColor512x384 },
-    { 768, 512, Emulator_PrepareScreenBW768x512 },
-    { 768, 512, Emulator_PrepareScreenColor768x512 },
-    { 896, 512, Emulator_PrepareScreenBW896x512 },
-    { 896, 512, Emulator_PrepareScreenColor896x512 },
-    { 1024, 768, Emulator_PrepareScreenBW1024x768 },
-    { 1024, 768, Emulator_PrepareScreenColor1024x768 },
-    { 1536, 1024, Emulator_PrepareScreenBW1536x1024 },
-    { 1536, 1024, Emulator_PrepareScreenColor1536x1024 },
+    { 512, 256, Emulator_PrepareScreenBW512x256, 0, 0, 0 },
+    { 512, 256, Emulator_PrepareScreenColor512x256, 0, 0, 0 },
+    { 512, 384, Emulator_PrepareScreenBW512x384, 0, 0, 0 },
+    { 512, 384, Emulator_PrepareScreenColor512x384, 0, 0, 0 },
+    { 768, 512, Emulator_PrepareScreenBW768x512, 0, 0, 0 },
+    { 768, 512, Emulator_PrepareScreenColor768x512, 0, 0, 0 },
+    { 896, 512, Emulator_PrepareScreenBW896x512, 0, 0, 0 },
+    { 896, 512, Emulator_PrepareScreenColor896x512, 0, 0, 0 },
+    { 1024, 768, Emulator_PrepareScreenBW1024x768, 3, 1, 1.0 },
+    { 1024, 768, Emulator_PrepareScreenColor1024x768, 3, 1, 1.0 },
+    { 1536, 1024, Emulator_PrepareScreenBW1536x1024, 4, 2, 0.48 },
+    { 1536, 1024, Emulator_PrepareScreenColor1536x1024, 4, 2, 0.48 },
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -1267,7 +1272,53 @@ void Emulator_GetScreenSize(int scrmode, int* pwid, int* phei)
     *phei = pinfo->height;
 }
 
-void Emulator_PrepareScreenRGB32(void* pImageBits, int screenMode)
+// Average of two color components by the light, not by the value: then the filled lines are as bright as their neighbours
+static const double SCREEN_GAMMA = 2.2;
+static quint8 Emulator_AverageLight(quint8 a, quint8 b)
+{
+    static quint8 table[256][256];
+    static bool okReady = false;
+    if (!okReady)
+    {
+        for (int i = 0; i < 256; i++)
+        {
+            for (int j = 0; j < 256; j++)
+                table[i][j] = (quint8)qRound(255 * pow((pow(i / 255.0, SCREEN_GAMMA) + pow(j / 255.0, SCREEN_GAMMA)) / 2, 1 / SCREEN_GAMMA));
+        }
+        okReady = true;
+    }
+    return table[a][b];
+}
+
+// The modes draw the scanlines black. Fill them with the average of the lines above and below, as if it is seen through them.
+// The dark lines take a third of the picture in one mode and a half in the other, so with the same lightness of the lines
+// the second picture would be darker. The powers make the brightness equal at the opacity 50%: the eye averages the light,
+// which is the pixel value to the power 2.2, so 2/3 + 0.5^2.2 / 3 = 1/2 + (0.5^0.48)^2.2 / 2
+static void Emulator_FillScanlines(quint32* pImageBits, const ScreenModeStruct& mode, int opacity)
+{
+    const quint32 light = qRound(pow((100 - opacity) / 100.0, mode.scanlinesPower) * 256);  // 256 = the full brightness
+    for (int y = 0; y < mode.height; y += mode.lineHeight)
+    {
+        quint32* pDark = pImageBits + (y + mode.lineHeight - mode.darkLines) * mode.width;
+        const quint32* pAbove = pDark - mode.width;
+        const quint32* pBelow = (y + mode.lineHeight < mode.height) ? pDark + mode.darkLines * mode.width : pAbove;
+        for (int x = 0; x < mode.width; x++)
+        {
+            const quint32 a = pAbove[x], b = pBelow[x];
+            quint32 color = a;
+            if (a != b)
+            {
+                color = (Emulator_AverageLight((quint8)(a >> 16), (quint8)(b >> 16)) << 16) |
+                        (Emulator_AverageLight((quint8)(a >> 8), (quint8)(b >> 8)) << 8) | Emulator_AverageLight((quint8)a, (quint8)b);
+            }
+            pDark[x] = 0xff000000 | (((color & 0xff00ff) * light >> 8) & 0xff00ff) | (((color & 0x00ff00) * light >> 8) & 0x00ff00);
+        }
+        for (int i = 1; i < mode.darkLines; i++)
+            ::memcpy(pDark + i * mode.width, pDark, mode.width * sizeof(quint32));
+    }
+}
+
+void Emulator_PrepareScreenRGB32(void* pImageBits, int screenMode, int scanlines)
 {
     if (pImageBits == nullptr) return;
     if (!g_okEmulatorInitialized) return;
@@ -1299,6 +1350,22 @@ void Emulator_PrepareScreenRGB32(void* pImageBits, int screenMode)
         quint32* pImage = (quint32*)pImageBits;
         std::fill(pImage + mode.width * mode.height / 4, pImage + mode.width * mode.height, 0xff000000);
     }
+
+    if (scanlines < 0)
+        scanlines = m_nEmulatorScanlines;
+    if (Emulator_HasScanlines(screenMode) && scanlines < 100)
+        Emulator_FillScanlines((quint32*)pImageBits, ScreenModeReference[screenMode], scanlines);
+}
+
+bool Emulator_HasScanlines(int screenMode)
+{
+    return screenMode >= 0 && screenMode < int(sizeof(ScreenModeReference) / sizeof(ScreenModeStruct)) &&
+            ScreenModeReference[screenMode].darkLines > 0;
+}
+
+void Emulator_SetScanlines(int opacity)
+{
+    m_nEmulatorScanlines = qBound(0, opacity, 100);
 }
 
 #define AVERAGERGB(a, b)  ( ((((a) & 0x00fefeffUL) + ((b) & 0x00fefeffUL)) >> 1) | 0xff000000 )

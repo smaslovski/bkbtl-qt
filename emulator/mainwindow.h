@@ -69,6 +69,8 @@ public slots:
     void emulatorAutostart();
     void emulatorColorScreen();
     void emulatorScreenMode(int mode);
+    void viewScanlines();
+    void viewScanlineOpacity();
     void configurationBK0010Basic();
     void configurationBK0010Focal();
     void configurationBK0010Fdd();
@@ -141,6 +143,7 @@ private:
     qint64 m_frameLastNs;          // m_frameElapsed time of the last emulatorFrame() call, in nanoseconds
 
     void setConfiguration(int configuration);
+    void applyScanlines();
     void updateCentralWidgetSize();
     void shrinkToContents();
     void growToContents();

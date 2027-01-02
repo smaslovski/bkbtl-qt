@@ -90,6 +90,43 @@ void QInputOctalDialog::accept()
 //////////////////////////////////////////////////////////////////////
 
 
+QScanlinesDialog::QScanlinesDialog(QWidget *parent, int opacity)
+    : QDialog(parent), m_slider(Qt::Horizontal)
+{
+    setWindowTitle(tr("Scanline Opacity"));
+    m_labelTitle.setText(tr("Opacity of the dark lines:"));
+    m_slider.setRange(0, 100);
+    m_slider.setPageStep(10);
+    m_slider.setTickInterval(10);
+    m_slider.setTickPosition(QSlider::TicksBelow);
+    m_slider.setMinimumWidth(300);
+    m_slider.setValue(opacity);
+    m_labelValue.setMinimumWidth(m_labelValue.fontMetrics().boundingRect("100%").width() + 8);
+    m_labelValue.setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_labelValue.setText(QString("%1%").arg(opacity));
+    m_buttons.setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+
+    m_layout.addWidget(&m_labelTitle, 0, 0, 1, -1);
+    m_layout.addWidget(&m_slider, 1, 0);
+    m_layout.addWidget(&m_labelValue, 1, 1);
+    m_layout.addWidget(&m_buttons, 2, 0, 1, -1);
+    setLayout(&m_layout);
+
+    QObject::connect(&m_slider, SIGNAL(valueChanged(int)), this, SLOT(sliderMoved(int)));
+    QObject::connect(&m_buttons, SIGNAL(rejected()), this, SLOT(reject()));
+    QObject::connect(&m_buttons, SIGNAL(accepted()), this, SLOT(accept()));
+}
+
+void QScanlinesDialog::sliderMoved(int value)
+{
+    m_labelValue.setText(QString("%1%").arg(value));
+    emit opacityChanged(value);
+}
+
+
+//////////////////////////////////////////////////////////////////////
+
+
 QAboutDialog::QAboutDialog(QWidget * parent)
     : QDialog(parent)
 {

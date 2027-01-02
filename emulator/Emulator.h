@@ -146,7 +146,9 @@ bool Emulator_SystemFrame();  // Returns false if stopped in the middle, see Emu
 float Emulator_GetUptime();  // BK uptime, in seconds
 
 void Emulator_GetScreenSize(int scrmode, int* pwid, int* phei);
-void Emulator_PrepareScreenRGB32(void* pBits, int screenMode);
+void Emulator_PrepareScreenRGB32(void* pBits, int screenMode, int scanlines = -1);  // -1: as set with Emulator_SetScanlines()
+bool Emulator_HasScanlines(int screenMode);  // The big modes have dark lines between the lines of the BK screen
+void Emulator_SetScanlines(int opacity);     // 100 = black, 0 = the average of the lines above and below
 
 // Instruction history, always recorded
 const int INSTR_HISTORY_SIZE = 256;  // Must be a power of two

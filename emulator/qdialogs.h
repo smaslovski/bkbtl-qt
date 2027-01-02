@@ -7,6 +7,7 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSlider>
 
 
 //////////////////////////////////////////////////////////////////////
@@ -32,6 +33,33 @@ private:
     QLineEdit m_editOctal;
     QLineEdit m_editHex;
     QWidget m_spacer;
+    QDialogButtonBox m_buttons;
+};
+
+
+//////////////////////////////////////////////////////////////////////
+
+
+// The slider changes the screen at once; Cancel returns the old value
+class QScanlinesDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    QScanlinesDialog(QWidget * parent, int opacity);
+    int opacity() const { return m_slider.value(); }
+
+signals:
+    void opacityChanged(int opacity);
+
+private slots:
+    void sliderMoved(int value);
+
+private:
+    QGridLayout m_layout;
+    QLabel m_labelTitle;
+    QSlider m_slider;
+    QLabel m_labelValue;
     QDialogButtonBox m_buttons;
 };
 

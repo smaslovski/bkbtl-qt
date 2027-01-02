@@ -79,6 +79,8 @@ MainWindow::MainWindow(QWidget *parent) :
     QObject::connect(ui->actionHelpAboutQt, SIGNAL(triggered()), qApp, SLOT(aboutQt()));
     QObject::connect(ui->actionViewKeyboard, SIGNAL(triggered()), this, SLOT(viewKeyboard()));
     QObject::connect(ui->actionViewTape, SIGNAL(triggered()), this, SLOT(viewTape()));
+    QObject::connect(ui->actionViewScanlines, SIGNAL(triggered()), this, SLOT(viewScanlines()));
+    QObject::connect(ui->actionViewScanlineOpacity, SIGNAL(triggered()), this, SLOT(viewScanlineOpacity()));
     QObject::connect(ui->actionSoundEnabled, SIGNAL(triggered()), this, SLOT(soundEnabled()));
     QObject::connect(ui->actionSoundCovox, SIGNAL(triggered()), this, SLOT(soundCovox()));
     QObject::connect(ui->actionSoundCovoxStereo, SIGNAL(triggered()), this, SLOT(soundCovoxStereo()));
@@ -296,6 +298,7 @@ void MainWindow::saveSettings(QSettings * settings)
 
 void MainWindow::restoreSettings(QSettings * settings)
 {
+    applyScanlines();
     int scrViewMode = Global_getSettings()->value("MainWindow/ScreenMode").toInt();
     m_screen->setMode(scrViewMode);
 
@@ -350,6 +353,10 @@ void MainWindow::updateMenu()
     ui->actionEmulatorScreen9->setChecked(m_screen->mode() == 9);
     ui->actionEmulatorScreen10->setChecked(m_screen->mode() == 10);
     ui->actionEmulatorScreen11->setChecked(m_screen->mode() == 11);
+    const bool okScanlines = Emulator_HasScanlines(m_screen->mode());
+    ui->actionViewScanlines->setEnabled(okScanlines);
+    ui->actionViewScanlines->setChecked(Settings_GetScanlines());
+    ui->actionViewScanlineOpacity->setEnabled(okScanlines && Settings_GetScanlines());
     ui->actionEmulatorColorScreen->setIcon(QIcon(
             (m_screen->mode() & 1) ? ":/images/iconScreenColor.svg" : ":/images/iconScreenBW.svg" ));
 
@@ -767,6 +774,32 @@ void MainWindow::emulatorScreenMode(int mode)
     updateCentralWidgetSize();
     growToContents();
     shrinkToContents();
+}
+
+void MainWindow::applyScanlines()
+{
+    Emulator_SetScanlines(Settings_GetScanlines() ? Settings_GetScanlineOpacity() : 0);
+    m_screen->repaint();
+}
+
+void MainWindow::viewScanlines()
+{
+    Settings_SetScanlines(!Settings_GetScanlines());
+    applyScanlines();
+    updateMenu();
+}
+
+void MainWindow::viewScanlineOpacity()
+{
+    QScanlinesDialog dialog(this, Settings_GetScanlineOpacity());
+    QObject::connect(&dialog, &QScanlinesDialog::opacityChanged, this, [this](int opacity)
+    {
+        Emulator_SetScanlines(opacity);
+        m_screen->repaint();
+    });
+    if (dialog.exec() == QDialog::Accepted)
+        Settings_SetScanlineOpacity(dialog.opacity());
+    applyScanlines();
 }
 
 // After the screen or the keyboard got smaller, fit the window to them instead of keeping an empty area.
